@@ -1,0 +1,40 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Admin accounts</h2><span class="muted">Separate from customer accounts</span></div>
+<section class="admin-panel">
+<% admins.forEach(a => { %>
+  <% const perms = JSON.parse(a.permissions_json || '[]'); %>
+  <div class="announcement-row">
+    <div class="form-grid">
+      <label>Username<input value="<%= a.username %>" disabled></label>
+      <label>Display name<input value="<%= a.display_name %>" disabled></label>
+      <label>Role<select disabled><option><%= a.role %></option></select></label>
+      <label>Last login<input value="<%= a.last_login_at || '-' %>" disabled></label>
+    </div>
+    <form method="post" action="/admin/admins/<%= a.id %>/permissions" class="permission-box">
+      <strong>Permissions</strong>
+      <div class="permission-grid">
+        <% permissions.forEach(([key,label]) => { %><label class="check-line"><input type="checkbox" name="permissions" value="<%= key %>" <%= perms.includes(key) ? 'checked' : '' %>> <%= label %></label><% }) %>
+      </div>
+      <button class="btn btn-primary btn-sm">Save permissions</button>
+    </form>
+    <div class="row-actions">
+      <form method="post" action="/admin/admins/<%= a.id %>/toggle"><button class="btn-tiny <%= a.active ? 'active-flash' : '' %>"><%= a.active ? 'Enabled' : 'Disabled' %></button></form>
+      <form method="post" action="/admin/admins/<%= a.id %>/password" class="inline-form"><input type="password" name="password" minlength="8" placeholder="new password" required><button class="btn-tiny">Set password</button></form>
+      <form method="post" action="/admin/admins/<%= a.id %>/delete" onsubmit="return confirm('Delete admin account?')"><button class="btn-tiny danger">Delete</button></form>
+    </div>
+  </div>
+<% }) %>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Add admin account</h2></div>
+  <form method="post" action="/admin/admins" class="form-grid">
+    <label>Username<input name="username" required></label>
+    <label>Display name<input name="display_name"></label>
+    <label>Password<input type="password" name="password" minlength="8" required></label>
+    <label>Role<select name="role"><option value="admin">Admin</option><option value="superadmin">Superadmin</option></select></label>
+    <div class="full permission-grid">
+      <% permissions.forEach(([key,label]) => { %><label class="check-line"><input type="checkbox" name="permissions" value="<%= key %>"> <%= label %></label><% }) %>
+    </div>
+    <div class="full"><button class="btn btn-primary">Create account</button></div>
+  </form>
+</section>
+<%- include('../partials/admin-foot') %>

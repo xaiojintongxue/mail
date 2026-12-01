@@ -1,0 +1,69 @@
+<%- include('partials/site-head') %>
+<main class="container section page-top">
+  <nav class="breadcrumbs"><a href="/"><%= t('nav_home') %></a> / <a href="/shop"><%= t('nav_shop') %></a> / <span><%= nameOf(product, lang) %></span></nav>
+  <div class="product-detail">
+    <div class="gallery">
+      <% if (images.length) { %>
+        <img id="mainImage" src="<%= images[0] %>" alt="<%= nameOf(product, lang) %>">
+        <% if (images.length > 1) { %><div class="thumbs"><% images.forEach((img, i) => { %><img src="<%= img %>" data-src="<%= img %>" class="<%= i === 0 ? 'active' : '' %>" alt=""><% }) %></div><% } %>
+      <% } else { %><div class="image-placeholder large"><%= nameOf(product, lang).slice(0, 1) %></div><% } %>
+    </div>
+    <div class="detail-info">
+      <% if (product.flash_active) { %><span class="eyebrow sale"><%= t('flash_sale') %></span><% } %>
+      <h1><%= nameOf(product, lang) %></h1>
+      <p class="sku"><%= t('sku') %>: <%= product.sku || ('NS-' + product.id) %></p>
+      <div class="price-row big">
+        <strong class="price"><%= money(product.flash_active && product.flash_price_cents ? product.flash_price_cents : product.price_cents) %></strong>
+        <% if (product.compare_at_cents) { %><del><%= money(product.compare_at_cents) %></del><% } %>
+      </div>
+      <p class="stock-text <%= product.stock < 5 ? 'low' : '' %>"><%= product.stock > 0 ? (product.stock < 5 ? t('low_stock') + ' ' + product.stock : t('in_stock')) : t('out_of_stock') %></p>
+      <p class="desc"><%= descOf(product, lang) %></p>
+      <div class="detail-actions">
+        <label for="qty"><%= t('quantity') %></label>
+        <input type="number" id="qty" min="1" max="<%= product.stock %>" value="1">
+        <button class="btn btn-primary add-cart" data-id="<%= product.id %>" data-qty-selector="#qty" <%= product.stock <= 0 ? 'disabled' : '' %>><%= t('add_to_cart') %></button>
+      </div>
+      <div class="detail-perks"><span>✓ <%= t('free_shipping') %></span><span>✓ <%= t('returns_30') %></span><span>✓ <%= t('secure_checkout') %></span></div>
+    </div>
+  </div>
+
+  <section class="section">
+    <h2><%= t('description') %></h2>
+    <p class="desc-long"><%= descOf(product, lang) %></p>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2><%= t('reviews') %> <% if (avgRating) { %><span class="rating-pill">★ <%= avgRating %>/5</span><% } %></h2></div>
+    <% if (user && canReview) { %>
+      <form class="review-form" id="reviewForm" data-product="<%= product.id %>">
+        <h3><%= t('write_review') %></h3>
+        <div class="stars-row">
+          <% for (let i = 1; i <= 5; i++) { %><label><input type="radio" name="rating" value="<%= i %>" <%= i === 5 ? 'checked' : '' %>><span>★</span></label><% } %>
+        </div>
+        <input name="title" placeholder="<%= t('review_title') %>" maxlength="120" required>
+        <textarea name="body" placeholder="<%= t('review_body') %>" rows="3" maxlength="2000" required></textarea>
+        <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off">
+        <button class="btn btn-primary"><%= t('submit_review') %></button>
+      </form>
+    <% } else if (user) { %><p class="muted"><%= t('review_not_eligible') %></p>
+    <% } else { %><p class="muted"><a href="/login?next=/product/<%= product.slug %>"><%= t('login') %></a> — <%= t('write_review') %></p><% } %>
+    <div class="review-list">
+      <% reviews.forEach(r => { %>
+        <article class="review-item">
+          <div><strong class="stars"><% for(let i=1;i<=5;i++) { %><%= i <= r.rating ? '★' : '☆' %><% } %></strong> <strong><%= r.title %></strong></div>
+          <p><%= r.body %></p>
+          <small class="muted"><%= r.name || t('customer') %> · <%= r.created_at.slice(0, 10) %></small>
+        </article>
+      <% }) %>
+      <% if (!reviews.length) { %><p class="muted"><%= t('no_reviews') %></p><% } %>
+    </div>
+  </section>
+
+  <% if (related.length) { %>
+  <section class="section">
+    <h2><%= t('you_may_like') %></h2>
+    <div class="product-grid"><% related.forEach(p => { %><%- include('partials/product-card', { p: p }) %><% }) %></div>
+  </section>
+  <% } %>
+</main>
+<%- include('partials/site-foot') %>

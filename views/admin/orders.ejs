@@ -1,0 +1,22 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Orders</h2><div class="filter-tabs">
+  <a href="/admin/orders" class="<%= !filter ? 'active' : '' %>">All</a>
+  <% ['pending','paid','processing','shipped','completed','cancelled','refunded'].forEach(s => { %><a href="/admin/orders?status=<%= s %>" class="<%= filter === s ? 'active' : '' %>"><%= statusLabel(s, lang) %></a><% }) %>
+</div></div>
+<section class="admin-panel">
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Tracking</th><th>Date</th><th></th></tr></thead><tbody>
+  <% orders.forEach(o => { %>
+    <tr>
+      <td><a href="/admin/order/<%= o.id %>"><strong><%= o.order_no %></strong></a></td>
+      <td><%= o.email %></td>
+      <td><%= db.prepare('SELECT COUNT(*) n FROM order_items WHERE order_id=?').get(o.id).n %></td>
+      <td><%= money(o.total_cents) %></td>
+      <td><span class="badge badge-<%= o.status %>"><%= statusLabel(o.status, lang) %></span></td>
+      <td><%= o.tracking_no || '-' %></td>
+      <td><%= o.created_at.slice(0, 16).replace('T', ' ') %></td>
+      <td><a class="btn-tiny" href="/admin/order/<%= o.id %>">Open</a></td>
+    </tr>
+  <% }) %>
+  </tbody></table></div>
+</section>
+<%- include('../partials/admin-foot') %>

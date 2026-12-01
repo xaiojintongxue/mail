@@ -1,0 +1,35 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('returns') %></h1>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <% if (!returns.length) { %><div class="empty-panel"><p><%= t('no_returns') %></p></div><% } %>
+      <% returns.forEach(r => { %>
+        <div class="order-card">
+          <div class="order-card-head"><div><strong><%= r.rma_no %></strong><small class="muted"><%= r.order_no %> · <%= r.created_at.slice(0, 10) %></small></div><span class="badge badge-<%= r.status %>"><%= t(r.status) %></span></div>
+          <p class="muted"><%= r.reason %></p>
+          <div class="order-card-foot"><span><%= t('return_status') %>: <%= t(r.status) %></span><a class="btn-small" href="/account/return/<%= r.rma_no %>"><%= t('details') %></a></div>
+        </div>
+      <% }) %>
+      <div class="panel"><h2><%= t('request_return') %></h2><p class="muted"><%= t('return_policy') %></p>
+        <form method="post" action="/account/return" class="stack-form">
+          <label><%= t('return_items') %>
+            <select name="item_id" required>
+              <option value="">— <%= t('return_items') %> —</option>
+              <% returnableItems.forEach(i => { %>
+                <option value="<%= i.id %>" <%= i.age_days > 30 ? 'disabled' : '' %>>
+                  <%= lang === 'zh' ? i.name_zh : i.name_en %> × <%= i.qty %> · <%= i.order_no %> · <%= i.created_at.slice(0, 10) %><%= i.age_days > 30 ? ' — ' + t('expired') : '' %>
+                </option>
+              <% }) %>
+            </select>
+          </label>
+          <label><%= t('return_reason') %><textarea name="reason" rows="3" required></textarea></label>
+          <button class="btn btn-primary"><%= t('submit_request') %></button>
+        </form>
+        <% if (!returnableItems.filter(i => i.age_days <= 30).length) { %><p class="muted"><%= t('all_returns_expired') %></p><% } %>
+      </div>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

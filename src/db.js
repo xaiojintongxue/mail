@@ -1,0 +1,461 @@
+'use strict';
+const { DatabaseSync } = require('node:sqlite');
+const path = require('node:path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const catalog = require('./catalog');
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const UPLOAD_DIR = path.join(__dirname, '..', 'public', 'uploads');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'shop.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT 'Administrator',
+  role TEXT NOT NULL DEFAULT 'admin',
+  active INTEGER NOT NULL DEFAULT 1,
+  last_login_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  password_enc TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'active',
+  last_login_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  ref_id INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name_en TEXT NOT NULL,
+  name_zh TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  sku TEXT NOT NULL DEFAULT '',
+  name_en TEXT NOT NULL,
+  name_zh TEXT NOT NULL,
+  desc_en TEXT NOT NULL DEFAULT '',
+  desc_zh TEXT NOT NULL DEFAULT '',
+  price_cents INTEGER NOT NULL,
+  compare_at_cents INTEGER NOT NULL DEFAULT 0,
+  stock INTEGER NOT NULL DEFAULT 0,
+  category_id INTEGER,
+  images_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active',
+  flash_active INTEGER NOT NULL DEFAULT 0,
+  flash_price_cents INTEGER NOT NULL DEFAULT 0,
+  flash_start TEXT,
+  flash_end TEXT,
+  weight_g INTEGER NOT NULL DEFAULT 500,
+  views INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
+CREATE INDEX IF NOT EXISTS idx_products_flash ON products(flash_active);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_no TEXT UNIQUE NOT NULL,
+  user_id INTEGER,
+  email TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  payment_id INTEGER,
+  subtotal_cents INTEGER NOT NULL,
+  shipping_cents INTEGER NOT NULL DEFAULT 0,
+  total_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  shipping_name TEXT NOT NULL DEFAULT '',
+  shipping_address TEXT NOT NULL DEFAULT '',
+  shipping_city TEXT NOT NULL DEFAULT '',
+  shipping_postal TEXT NOT NULL DEFAULT '',
+  shipping_country TEXT NOT NULL DEFAULT '',
+  shipping_phone TEXT NOT NULL DEFAULT '',
+  tracking_no TEXT NOT NULL DEFAULT '',
+  carrier TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  paid_at TEXT,
+  shipped_at TEXT,
+  completed_at TEXT,
+  cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL,
+  name_en TEXT NOT NULL,
+  name_zh TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  qty INTEGER NOT NULL,
+  image TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  intent_id TEXT NOT NULL DEFAULT '',
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  status TEXT NOT NULL DEFAULT 'created',
+  mode TEXT NOT NULL DEFAULT 'test',
+  raw_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+CREATE TABLE IF NOT EXISTS refunds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id INTEGER NOT NULL,
+  order_id INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  provider_ref TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  rma_no TEXT UNIQUE NOT NULL,
+  order_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  items_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT NOT NULL DEFAULT '',
+  carrier TEXT NOT NULL DEFAULT '',
+  tracking_no TEXT NOT NULL DEFAULT '',
+  resolution TEXT NOT NULL DEFAULT 'refund',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_returns_order ON returns(order_id);
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  order_id INTEGER NOT NULL DEFAULT 0,
+  rating INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'visible',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id);
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title_en TEXT NOT NULL,
+  title_zh TEXT NOT NULL,
+  body_en TEXT NOT NULL DEFAULT '',
+  body_zh TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  start_at TEXT,
+  end_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  level TEXT NOT NULL,
+  category TEXT NOT NULL,
+  message TEXT NOT NULL,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  ip TEXT NOT NULL DEFAULT '',
+  actor_type TEXT NOT NULL DEFAULT '',
+  actor_id INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_logs_created ON logs(created_at);
+CREATE TABLE IF NOT EXISTS daily_stats (
+  stat_date TEXT PRIMARY KEY,
+  visits INTEGER NOT NULL DEFAULT 0,
+  product_views INTEGER NOT NULL DEFAULT 0,
+  orders INTEGER NOT NULL DEFAULT 0,
+  revenue_cents INTEGER NOT NULL DEFAULT 0,
+  category_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS tracking_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  event_time TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'manual',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tracking_order ON tracking_events(order_id);
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(provider, event_id)
+);
+CREATE TABLE IF NOT EXISTS hourly_stats (
+  hour_key TEXT PRIMARY KEY,
+  visits INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS product_daily_stats (
+  stat_date TEXT NOT NULL,
+  product_id INTEGER NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (stat_date, product_id)
+);
+CREATE TABLE IF NOT EXISTS product_hourly_stats (
+  hour_key TEXT NOT NULL,
+  product_id INTEGER NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (hour_key, product_id)
+);
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  email TEXT NOT NULL,
+  message TEXT NOT NULL,
+  image TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cart_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL DEFAULT 0,
+  event_type TEXT NOT NULL DEFAULT 'add',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS visitor_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip TEXT NOT NULL DEFAULT '',
+  user_id INTEGER NOT NULL DEFAULT 0,
+  country TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  visited_at TEXT NOT NULL
+);
+`);
+
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+ensureColumn('admins', 'permissions_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('users', 'signup_ip', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'signup_country', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'signup_device', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'last_ip', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'country', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'device_info', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('categories', 'description_en', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('categories', 'description_zh', "TEXT NOT NULL DEFAULT ''");
+
+const defaultSettings = {
+  site_base_url: process.env.SITE_BASE_URL || '',
+  site_name_en: 'Northstar Supply',
+  site_name_zh: '北极星优选',
+  site_tagline_en: 'Everyday essentials, thoughtfully made.',
+  site_tagline_zh: '用心制造的日常好物。',
+  currency: 'EUR',
+  inactivity_period: '1y',
+  login_notice_en: 'Accounts inactive for 1 year are deleted automatically.',
+  login_notice_zh: '连续 1 年未登录的账号将被自动删除。',
+  admin_email_en: 'support@northstarsupply.example',
+  admin_email_zh: 'support@northstarsupply.example',
+  shipping_flat_cents: '490',
+  free_shipping_threshold_cents: '8000',
+  payment_provider: 'stripe',
+  stripe_mode: 'test',
+  stripe_secret_key: '',
+  stripe_webhook_secret: '',
+  paypal_mode: 'sandbox',
+  paypal_client_id: '',
+  paypal_client_secret: '',
+  google_client_id: '',
+  google_client_secret: '',
+  worldfirst_payment_url: '',
+  worldfirst_secret_key: '',
+  waffopancake_payment_url: '',
+  waffopancake_token: '',
+  tracking_provider: 'none',
+  tracking_api_key: '',
+  anti_bot_enabled: '1',
+  anti_bot_rpm: '90',
+  analytics_widgets: 'visits,orders,revenue,categories,topproducts,productviews',
+  smtp_host: '',
+  smtp_port: '587',
+  smtp_secure: '0',
+  smtp_user: '',
+  smtp_password: '',
+  smtp_from: '',
+  translation_enabled: '1',
+  session_secret: crypto.randomBytes(32).toString('hex'),
+  encryption_key: crypto.randomBytes(32).toString('hex')
+};
+const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+for (const [k, v] of Object.entries(defaultSettings)) insertSetting.run(k, v);
+
+function getSetting(key, fallback = '') {
+  const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
+  return row ? row.value : fallback;
+}
+function setSetting(key, value) {
+  db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value));
+}
+function getAllSettings() {
+  return Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
+}
+
+function hashPassword(password, salt) {
+  salt = salt || crypto.randomBytes(16).toString('hex');
+  return salt + ':' + crypto.createHash('sha256').update(salt + password).digest('hex');
+}
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const salt = stored.split(':')[0];
+  return hashPassword(password, salt) === stored;
+}
+function encryptText(text) {
+  const key = Buffer.from(getSetting('encryption_key'), 'hex');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(String(text), 'utf8'), cipher.final()]);
+  return ['v1', iv.toString('base64'), cipher.getAuthTag().toString('base64'), enc.toString('base64')].join('.');
+}
+function decryptText(text) {
+  try {
+    const [v, iv, tag, enc] = String(text).split('.');
+    if (v !== 'v1') return '';
+    const key = Buffer.from(getSetting('encryption_key'), 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(enc, 'base64')), decipher.final()]).toString('utf8');
+  } catch { return ''; }
+}
+
+function log(level, category, message, meta = {}, ip = '', actorType = '', actorId = 0) {
+  try {
+    db.prepare('INSERT INTO logs (level,category,message,meta_json,ip,actor_type,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(level, category, message, JSON.stringify(meta || {}), ip, actorType, actorId, new Date().toISOString());
+  } catch (e) { console.error('log failed', e.message); }
+}
+
+function touchStat(field, amount = 1, categoryName = '') {
+  const today = new Date().toISOString().slice(0, 10);
+  db.prepare(`INSERT INTO daily_stats (stat_date,${field}) VALUES (?,?)
+    ON CONFLICT(stat_date) DO UPDATE SET ${field}=${field}+excluded.${field}`).run(today, amount);
+  if (field === 'visits') touchHourly('visits', amount);
+  if (categoryName) {
+    const row = db.prepare('SELECT category_json FROM daily_stats WHERE stat_date=?').get(today);
+    let obj = {};
+    try { obj = JSON.parse(row.category_json || '{}'); } catch {}
+    obj[categoryName] = (obj[categoryName] || 0) + 1;
+    db.prepare('UPDATE daily_stats SET category_json=? WHERE stat_date=?').run(JSON.stringify(obj), today);
+  }
+}
+
+function touchCategory(categoryName) {
+  const today = new Date().toISOString().slice(0, 10);
+  const row = db.prepare('SELECT category_json FROM daily_stats WHERE stat_date=?').get(today);
+  let obj = {};
+  try { obj = JSON.parse(row?.category_json || '{}'); } catch {}
+  obj[categoryName] = (obj[categoryName] || 0) + 1;
+  db.prepare('UPDATE daily_stats SET category_json=? WHERE stat_date=?').run(JSON.stringify(obj), today);
+}
+function hourKey(date = new Date()) { return date.toISOString().slice(0, 13); }
+function touchHourly(field, amount = 1, productId = 0) {
+  const key = hourKey();
+  if (productId) {
+    db.prepare(`INSERT INTO product_hourly_stats (hour_key,product_id,views) VALUES (?,?,?)
+      ON CONFLICT(hour_key,product_id) DO UPDATE SET views=views+excluded.views`).run(key, productId, amount);
+  } else {
+    db.prepare(`INSERT INTO hourly_stats (hour_key,visits) VALUES (?,?)
+      ON CONFLICT(hour_key) DO UPDATE SET visits=visits+excluded.visits`).run(key, amount);
+  }
+}
+function touchProductView(productId, categoryName) {
+  const today = new Date().toISOString().slice(0, 10);
+  db.prepare(`INSERT INTO product_daily_stats (stat_date,product_id,views) VALUES (?,?,1)
+    ON CONFLICT(stat_date,product_id) DO UPDATE SET views=views+1`).run(today, productId);
+  touchHourly('views', 1, productId);
+  if (categoryName) touchCategory(categoryName);
+}
+function trackCartEvent(userId, eventType) {
+  try { db.prepare('INSERT INTO cart_events (user_id,event_type,created_at) VALUES (?,?,?)').run(userId || 0, eventType, new Date().toISOString()); } catch {}
+}
+function trackVisitor(ip, userId, country, device) {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const exists = db.prepare('SELECT id FROM visitor_log WHERE ip=? AND user_id=? AND substr(visited_at,1,10)=?').get(ip || '', userId || 0, today);
+    if (!exists) db.prepare('INSERT INTO visitor_log (ip,user_id,country,device,visited_at) VALUES (?,?,?,?,?)').run(ip || '', userId || 0, country || '', device || '', new Date().toISOString());
+    db.prepare(`INSERT INTO daily_stats (stat_date,visits) VALUES (?,1)
+      ON CONFLICT(stat_date) DO UPDATE SET visits=visits+1`).run(today);
+    const uv = db.prepare('SELECT COUNT(DISTINCT ip||\':\'||user_id) n FROM visitor_log WHERE substr(visited_at,1,10)=?').get(today).n;
+    db.prepare('UPDATE daily_stats SET product_views=product_views WHERE stat_date=?').run(today);
+  } catch {}
+}
+
+function seed() {
+  const adminCount = db.prepare('SELECT COUNT(*) n FROM admins').get().n;
+  if (!adminCount) {
+    const password = 'Adm!' + crypto.randomBytes(9).toString('base64url');
+    db.prepare('INSERT INTO admins (username,password_hash,display_name,role,created_at) VALUES (?,?,?,?,?)')
+      .run('admin', hashPassword(password), 'Admin', 'superadmin', new Date().toISOString());
+    fs.writeFileSync(path.join(DATA_DIR, 'admin-initial-password.txt'),
+      'Username: admin\nPassword: ' + password + '\nCreated: ' + new Date().toISOString() + '\n', { mode: 0o600 });
+  }
+  const catCount = db.prepare('SELECT COUNT(*) n FROM categories').get().n;
+  if (!catCount) {
+    const c = db.prepare('INSERT INTO categories (slug,name_en,name_zh,sort_order) VALUES (?,?,?,?)');
+    c.run('home', 'Home & Living', '家居生活', 1);
+    c.run('tech', 'Tech & Gadgets', '数码配件', 2);
+    c.run('outdoor', 'Outdoor', '户外出行', 3);
+  }
+  const productCount = db.prepare('SELECT COUNT(*) n FROM products').get().n;
+  if (!productCount) {
+    const now = new Date().toISOString();
+    const p = db.prepare(`INSERT INTO products
+      (slug,sku,name_en,name_zh,desc_en,desc_zh,price_cents,stock,category_id,images_json,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'active',?,?)`);
+    for (const item of catalog) {
+      p.run(item.slug, item.sku, item.name_en, item.name_zh, item.desc_en, item.desc_zh,
+        item.price_cents, item.stock, item.category_id, JSON.stringify([`/uploads/products/${item.slug}.jpg`]), now, now);
+    }
+  }
+}
+seed();
+
+module.exports = {
+  db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings,
+  hashPassword, verifyPassword, encryptText, decryptText, log, touchStat, touchCategory,
+  touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor
+};

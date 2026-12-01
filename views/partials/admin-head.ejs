@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="<%= lang %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title><%= pageTitle %> · Admin</title>
+  <link rel="icon" href="/uploads/demo/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin-body">
+<div class="admin-shell">
+  <button class="admin-nav-toggle" id="adminNavToggle" aria-label="Menu">☰ Menu</button>
+  <aside class="admin-sidebar" id="adminSidebar">
+    <a class="admin-brand" href="/admin"><span class="brand-mark">N</span><span>Northstar <small>Admin</small></span></a>
+    <nav>
+      <a href="/admin" class="<%= adminSection === '' ? 'active' : '' %>">◈ Dashboard</a>
+      <span class="nav-group">Commerce</span>
+      <% if (adminCan('products')) { %><a href="/admin/products" class="<%= ['products','product','categories'].includes(adminSection) ? 'active' : '' %>">▦ Products & stock</a><% } %>
+      <% if (adminCan('orders')) { %><a href="/admin/orders" class="<%= ['orders','order'].includes(adminSection) ? 'active' : '' %>">▤ Orders</a><% } %>
+      <% if (adminCan('returns')) { %><a href="/admin/returns" class="<%= ['returns','return'].includes(adminSection) ? 'active' : '' %>">↩ Returns</a><% } %>
+      <% if (adminCan('content')) { %><a href="/admin/reviews" class="<%= adminSection === 'reviews' ? 'active' : '' %>">★ Reviews</a><% } %>
+      <span class="nav-group">Customers</span>
+      <% if (adminCan('customers')) { %><a href="/admin/users" class="<%= ['users','user'].includes(adminSection) ? 'active' : '' %>">♙ Customers</a><% } %>
+      <% if (adminCan('customers')) { %><a href="/admin/support" class="<%= adminSection === 'support' ? 'active' : '' %>">✉ Support tickets</a><% } %>
+      <a href="/admin/admins" class="<%= adminSection === 'admins' ? 'active' : '' %>">⚙ Admin accounts</a>
+      <span class="nav-group">Content & data</span>
+      <% if (adminCan('content')) { %><a href="/admin/announcements" class="<%= adminSection === 'announcements' ? 'active' : '' %>">◉ Announcements</a><% } %>
+      <% if (adminCan('analytics')) { %><a href="/admin/analytics" class="<%= adminSection === 'analytics' ? 'active' : '' %>">▥ Analytics</a><% } %>
+      <% if (adminCan('logs')) { %><a href="/admin/logs" class="<%= adminSection === 'logs' ? 'active' : '' %>">≡ Logs</a><% } %>
+      <% if (adminCan('system')) { %><a href="/admin/system" class="<%= adminSection === 'system' ? 'active' : '' %>">◍ System & backup</a><% } %>
+      <% if (adminCan('settings')) { %><a href="/admin/settings" class="<%= adminSection === 'settings' ? 'active' : '' %>">⚙ Settings</a><% } %>
+    </nav>
+    <div class="sidebar-foot">
+      <a href="/" target="_blank">View store ↗</a>
+      <a href="/admin/logout">Sign out</a>
+    </div>
+  </aside>
+  <main class="admin-main">
+    <div class="admin-topbar">
+      <div><strong><%= pageTitle %></strong><span class="muted">Northstar Commerce Control Center</span></div>
+      <% const langParams = new URLSearchParams(Object.assign({}, req.query, { lang: lang === 'zh' ? 'en' : 'zh' })); %>
+      <% const langHref = (req.baseUrl || '') + (req.path || '/') + '?' + langParams.toString(); %>
+      <div class="topbar-actions"><a class="lang-switch" href="<%= langHref %>"><%= lang === 'zh' ? 'EN' : '中文' %></a><span class="admin-avatar"><%= admin.display_name.slice(0, 1).toUpperCase() %></span></div>
+    </div>
+    <% if (flash && (flash.success || flash.error)) { %><div class="flash <%= flash.error ? 'flash-error' : 'flash-success' %>"><%= flash.error || flash.success %></div><% } %>

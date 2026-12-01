@@ -1,0 +1,81 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Store settings</h2><span class="muted">Changes apply immediately</span></div>
+<form method="post" action="/admin/settings" class="settings-layout">
+<section class="admin-panel"><div class="panel-head"><h2>General</h2></div>
+  <div class="form-grid">
+    <label>Store name (EN)<input name="site_name_en" value="<%= settings.site_name_en %>"></label>
+    <label>商店名称 (中文)<input name="site_name_zh" value="<%= settings.site_name_zh %>"></label>
+    <label class="full">Tagline (EN)<input name="site_tagline_en" value="<%= settings.site_tagline_en %>"></label>
+    <label class="full">标语 (中文)<input name="site_tagline_zh" value="<%= settings.site_tagline_zh %>"></label>
+    <label>Public base URL<input name="site_base_url" value="<%= settings.site_base_url || '' %>" placeholder="https://shop.example.com"></label>
+    <label>Currency<select name="currency"><% currencies.forEach(([code,label]) => { %><option value="<%= code %>" <%= settings.currency === code ? 'selected' : '' %>><%= label %></option><% }) %></select></label>
+    <label>Support email (EN)<input name="admin_email_en" value="<%= settings.admin_email_en %>"></label>
+    <label>支持邮箱 (中文)<input name="admin_email_zh" value="<%= settings.admin_email_zh %>"></label>
+    <label>Flat shipping (cents)<input type="number" name="shipping_flat_cents" value="<%= settings.shipping_flat_cents %>"></label>
+    <label>Free shipping over (cents)<input type="number" name="free_shipping_threshold_cents" value="<%= settings.free_shipping_threshold_cents %>"></label>
+  </div>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Account retention</h2></div>
+  <label>Delete inactive customer accounts after<select name="inactivity_period">
+    <% [['6m','6 months'],['1y','1 year (default)'],['2y','2 years'],['3y','3 years']].forEach(([v,l]) => { %><option value="<%= v %>" <%= settings.inactivity_period === v ? 'selected' : '' %>><%= l %></option><% }) %>
+  </select></label>
+  <p class="muted small">This value is shown on the login page and in each customer's profile. Cleanup runs once per day.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Payments</h2></div>
+  <div class="form-grid">
+    <label>Provider<select name="payment_provider"><option value="stripe" <%= settings.payment_provider === 'stripe' ? 'selected' : '' %>>Stripe</option><option value="paypal" <%= settings.payment_provider === 'paypal' ? 'selected' : '' %>>PayPal</option><option value="worldfirst" <%= settings.payment_provider === 'worldfirst' ? 'selected' : '' %>>WorldFirst (万里汇)</option><option value="waffopancake" <%= settings.payment_provider === 'waffopancake' ? 'selected' : '' %>>WaffoPancake</option></select></label>
+    <label>Stripe mode<select name="stripe_mode"><option value="test" <%= settings.stripe_mode === 'test' ? 'selected' : '' %>>Test</option><option value="live" <%= settings.stripe_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
+    <label class="full">Stripe secret key<input name="stripe_secret_key" value="<%= settings.stripe_secret_key %>" placeholder="sk_test_..."></label>
+    <label class="full">Stripe webhook secret<input name="stripe_webhook_secret" value="<%= settings.stripe_webhook_secret %>" placeholder="whsec_..."></label>
+    <label>PayPal mode<select name="paypal_mode"><option value="sandbox" <%= settings.paypal_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option><option value="live" <%= settings.paypal_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
+    <label>PayPal client ID<input name="paypal_client_id" value="<%= settings.paypal_client_id %>"></label>
+    <label class="full">PayPal client secret<input name="paypal_client_secret" value="<%= settings.paypal_client_secret %>"></label>
+    <label class="full">WorldFirst payment URL<input name="worldfirst_payment_url" value="<%= settings.worldfirst_payment_url %>" placeholder="https://pay.worldfirst.com/..."></label>
+    <label class="full">WorldFirst secret key<input name="worldfirst_secret_key" value="<%= settings.worldfirst_secret_key %>" placeholder="wf_secret_..."></label>
+    <label class="full">WaffoPancake payment URL<input name="waffopancake_payment_url" value="<%= settings.waffopancake_payment_url %>" placeholder="https://pay.waffopancake.com/..."></label>
+    <label class="full">WaffoPancake merchant token<input name="waffopancake_token" value="<%= settings.waffopancake_token %>" placeholder="wp_token_..."></label>
+  </div>
+  <p class="muted small">Webhook endpoints: <code>/webhooks/stripe</code>, <code>/webhooks/worldfirst</code>, <code>/webhooks/waffopancake</code>. If no credentials are set, checkout uses demo mode for testing.</p>
+</section>
+
+<section class="admin-panel"><div class="panel-head"><h2>Google login</h2></div>
+  <div class="form-grid">
+    <label class="full">Google Client ID<input name="google_client_id" value="<%= settings.google_client_id %>" placeholder="xxxxx.apps.googleusercontent.com"></label>
+    <label class="full">Google Client Secret<input name="google_client_secret" value="<%= settings.google_client_secret %>" placeholder="GOCSPX-..."></label>
+  </div>
+  <p class="muted small">Google Cloud Console → Credentials → OAuth 2.0 Client ID. Authorized redirect URI: <code>/auth/google/callback</code>. Leave empty to disable Google login.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Shipping tracking (Europe)</h2></div>
+  <div class="form-grid">
+    <label>Provider<select name="tracking_provider"><option value="none" <%= settings.tracking_provider === 'none' ? 'selected' : '' %>>Carrier links only</option><option value="aftership" <%= settings.tracking_provider === 'aftership' ? 'selected' : '' %>>AfterShip</option><option value="17track" <%= settings.tracking_provider === '17track' ? 'selected' : '' %>>17TRACK</option></select></label>
+    <label>API key<input name="tracking_api_key" value="<%= settings.tracking_api_key %>" placeholder="aftership-api-key or 17token"></label>
+  </div>
+  <p class="muted small">Without an API key, customers still get a direct tracking link to the selected European carrier and any manual events you add.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Support email (SMTP)</h2></div>
+  <div class="form-grid">
+    <label>SMTP host<input name="smtp_host" value="<%= settings.smtp_host %>" placeholder="smtp.example.com"></label>
+    <label>SMTP port<input name="smtp_port" value="<%= settings.smtp_port %>"></label>
+    <input type="hidden" name="smtp_secure" value="0">
+    <label class="check-line"><input type="checkbox" name="smtp_secure" value="1" <%= settings.smtp_secure === '1' ? 'checked' : '' %>> Use TLS on port 465</label>
+    <label>Username<input name="smtp_user" value="<%= settings.smtp_user %>"></label>
+    <label class="full">Password<input type="password" name="smtp_password" value="<%= settings.smtp_password %>"></label>
+    <label class="full">From address<input name="smtp_from" value="<%= settings.smtp_from %>" placeholder="support@yourdomain.com"></label>
+  </div>
+  <p class="muted small">Used when a logged-in customer submits the “Report a problem” form. If SMTP is not configured, the message is still stored in Support tickets.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Translation</h2></div>
+  <input type="hidden" name="translation_enabled" value="0">
+  <label class="check-line"><input type="checkbox" name="translation_enabled" value="1" <%= settings.translation_enabled === '1' ? 'checked' : '' %>> Auto-translate the other language when creating products</label>
+  <p class="muted small">Uses a public translation service with an offline word fallback. You can always edit the translated text before saving.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Anti-bot</h2></div>
+  <div class="form-grid">
+    <input type="hidden" name="anti_bot_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="anti_bot_enabled" value="1" <%= settings.anti_bot_enabled === '1' ? 'checked' : '' %>> Enable rate limiting & bot filtering</label>
+    <label>Requests per minute per IP<input type="number" name="anti_bot_rpm" value="<%= settings.anti_bot_rpm %>"></label>
+  </div>
+</section>
+<div class="save-bar"><button class="btn btn-primary">Save all settings</button></div>
+</form>
+<%- include('../partials/admin-foot') %>

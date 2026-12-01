@@ -1,0 +1,79 @@
+<%- include('partials/site-head') %>
+<main>
+  <section class="announcement-zone container">
+    <% if (announcement) { %>
+      <div class="notice-card">
+        <span class="notice-dot"></span>
+        <div class="notice-body">
+          <strong><%= lang === 'zh' ? announcement.title_zh : announcement.title_en %></strong>
+          <span><%= lang === 'zh' ? announcement.body_zh : announcement.body_en %></span>
+        </div>
+        <span class="notice-label"><%= t('announcement') %></span>
+      </div>
+    <% } else { %>
+      <div class="notice-card notice-welcome">
+        <span class="notice-dot"></span>
+        <div class="notice-body"><strong><%= t('welcome') %></strong><span><%= t('welcome_sub') %></span></div>
+        <span class="notice-label">Welcome</span>
+      </div>
+    <% } %>
+  </section>
+
+  <section class="hero container">
+    <div class="hero-copy">
+      <span class="eyebrow"><%= t('welcome_badge') %></span>
+      <h1><%= t('welcome') %></h1>
+      <p><%= t('welcome_sub') %></p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="/shop"><%= t('shop_now') %> →</a>
+        <a class="btn btn-ghost" href="#featured"><%= t('browse_all') %></a>
+      </div>
+      <p class="hero-perk">✓ <%= t('free_shipping') %> &nbsp; · &nbsp; ✓ <%= t('returns_30') %></p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="art-circle art-one"></div><div class="art-circle art-two"></div>
+      <div class="art-card"><span class="art-line"></span><span class="art-line short"></span><span class="art-block"></span></div>
+    </div>
+  </section>
+
+  <section class="container section">
+    <div class="section-head">
+      <% if (flash.length) { %>
+        <div><span class="eyebrow"><%= t('limited_time') %></span><h2><%= t('flash_sale') %></h2></div>
+        <% if (flash[0].flash_end) { %><div class="countdown" data-end="<%= flash[0].flash_end %>"><%= t('flash_ends') %> <strong class="countdown-value">--:--:--</strong></div><% } %>
+      <% } else { %>
+        <div><span class="eyebrow"><%= season.kind === 'holiday' ? t('season_holiday') : t('our_story_label') %></span><h2><%= season.kind === 'holiday' ? t('season_greeting_title') : t('our_story_label') %></h2></div>
+      <% } %>
+    </div>
+    <% if (flash.length) { %>
+      <div class="product-grid">
+        <% flash.forEach(p => { %>
+          <%- include('partials/product-card', { p: p }) %>
+        <% }) %>
+      </div>
+    <% } else { %>
+      <div class="notice-card season-card">
+        <span class="notice-dot"></span>
+        <div class="notice-body">
+          <strong><%= season.kind === 'holiday' ? t('season_holiday') : t('our_story_label') %></strong>
+          <span><%= season.text %></span>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="/shop"><%= t('browse_all') %></a>
+      </div>
+    <% } %>
+  </section>
+
+  <section class="container section" id="featured">
+    <div class="section-head"><div><span class="eyebrow"><%= t('curated_picks') %></span><h2><%= t('featured') %></h2></div><a href="/shop" class="text-link"><%= t('browse_all') %> →</a></div>
+    <div class="product-grid">
+      <% products.forEach(p => { %><%- include('partials/product-card', { p: p }) %><% }) %>
+    </div>
+  </section>
+
+  <section class="container section values">
+    <div><span class="value-icon">✦</span><h3><%= t('quality_first') %></h3><p><%= t('quality_desc') %></p></div>
+    <div><span class="value-icon">↻</span><h3><%= t('easy_returns') %></h3><p><%= t('easy_returns_desc') %></p></div>
+    <div><span class="value-icon">⌁</span><h3><%= t('tracked_delivery') %></h3><p><%= t('tracked_desc') %></p></div>
+  </section>
+</main>
+<%- include('partials/site-foot') %>

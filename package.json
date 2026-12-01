@@ -1,0 +1,22 @@
+{
+  "name": "northstar-commerce",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted bilingual e-commerce platform with admin, payments, logistics and analytics",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "setup": "node scripts/setup.js",
+    "seed:products": "node scripts/seed-products.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "ejs": "^3.1.10",
+    "express": "^4.21.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^6.10.1"
+  }
+}

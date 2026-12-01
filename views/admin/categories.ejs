@@ -1,0 +1,33 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Categories</h2><a href="/admin/products">← Products</a></div>
+<section class="admin-panel">
+<% categories.forEach(c => { %>
+  <form method="post" action="/admin/category/<%= c.id %>" class="category-edit">
+    <div class="form-grid">
+      <label>Slug<input name="slug" value="<%= c.slug %>"></label>
+      <label>Products<input value="<%= c.product_count %>" disabled></label>
+      <label>English<input name="name_en" value="<%= c.name_en %>"></label>
+      <label>中文<input name="name_zh" value="<%= c.name_zh %>"></label>
+      <label class="full">Description (EN)<input name="description_en" value="<%= c.description_en %>"></label>
+      <label class="full">Description (中文)<input name="description_zh" value="<%= c.description_zh %>"></label>
+      <label>Order<input type="number" name="sort_order" value="<%= c.sort_order %>" style="width:90px"></label>
+      <label class="check-line"><input type="checkbox" name="active" value="1" <%= c.active ? 'checked' : '' %>> Active</label>
+      <div class="row-actions"><button class="btn btn-primary btn-sm">Save</button>
+        <button class="btn-tiny danger" form="del-cat-<%= c.id %>">Delete</button></div>
+    </div>
+  </form>
+  <form id="del-cat-<%= c.id %>" method="post" action="/admin/category/<%= c.id %>/delete" onsubmit="return confirm('Delete category?')"></form>
+<% }) %>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Add category</h2></div>
+  <form method="post" action="/admin/category" class="form-grid">
+    <label>Slug<input name="slug" required placeholder="home-living"></label>
+    <label>Order<input type="number" name="sort_order" value="0"></label>
+    <label>English<input name="name_en" required></label>
+    <label>中文<input name="name_zh" required></label>
+    <label class="full">Description (EN)<input name="description_en"></label>
+    <label class="full">Description (中文)<input name="description_zh"></label>
+    <div class="full"><button class="btn btn-primary">Add category</button></div>
+  </form>
+</section>
+<%- include('../partials/admin-foot') %>

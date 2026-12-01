@@ -1,0 +1,33 @@
+<%- include('partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('cart_title') %></h1>
+  <div id="cartEmpty" class="empty-panel hidden"><p><%= t('cart_empty') %></p><a class="btn btn-primary" href="/shop"><%= t('browse_all') %></a></div>
+  <div class="checkout-layout">
+    <div id="cartItems" class="cart-items"></div>
+    <aside class="summary-card" id="cartSummary">
+      <h2><%= t('order_summary') %></h2>
+      <div class="summary-line"><span><%= t('subtotal') %></span><strong id="subtotal">--</strong></div>
+      <div class="summary-line"><span><%= t('shipping_fee') %></span><strong id="shipping">--</strong></div>
+      <div class="summary-line total"><span><%= t('total') %></span><strong id="grandTotal">--</strong></div>
+      <% if (user) { %>
+        <form id="checkoutForm" method="post" action="/checkout">
+          <input type="hidden" name="items" id="checkoutItems">
+          <input type="hidden" name="pay_now" id="payNow" value="1">
+          <h3><%= t('customer_info') %></h3>
+          <label><%= t('full_name') %><input name="name" value="<%= user.name %>" required></label>
+          <label><%= t('email') %><input value="<%= user.email %>" disabled></label>
+          <label><%= t('shipping_address') %><input name="address" required></label>
+          <div class="form-row"><label><%= t('city') %><input name="city" required></label><label><%= t('postal_code') %><input name="postal" required></label></div>
+          <div class="form-row"><label><%= t('country') %><input name="country" value="<%= t('default_country') %>" required></label><label><%= t('phone') %><input name="phone" value="<%= user.phone %>"></label></div>
+          <label><%= t('order_notes') %><textarea name="note" rows="2"></textarea></label>
+          <p class="muted small"><%= t('shipping_calc') %> · <%= t('currency_hint') %></p>
+          <button class="btn btn-primary block" id="payButton"><%= t('pay_now') %></button>
+          <button type="button" class="btn btn-ghost block" id="orderOnlyButton"><%= t('place_order') %> (<%= t('pay_later') %>)</button>
+        </form>
+      <% } else { %>
+        <div class="login-prompt"><p><%= t('sign_in_required') %></p><a class="btn btn-primary block" href="/login?next=/cart"><%= t('login') %></a></div>
+      <% } %>
+    </aside>
+  </div>
+</main>
+<%- include('partials/site-foot') %>

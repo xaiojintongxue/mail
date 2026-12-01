@@ -1,0 +1,18 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Images for <%= product.name_en %></h2><div class="row-actions"><a href="/admin/product/<%= product.id %>/edit">← Back to product</a><a class="btn btn-primary btn-sm" href="/admin/product/new">+ Add product</a></div></div>
+<section class="admin-panel">
+  <% if (!images.length) { %><p class="muted">This product has no images yet. Add them on the edit page.</p><% } %>
+  <div class="gallery-grid">
+    <% images.forEach(img => { %>
+      <div class="gallery-item">
+        <% if (img.exists) { %><img src="<%= img.src %>" alt=""><% } else { %><div class="image-missing">File missing<br><small><%= img.src %></small></div><% } %>
+        <div class="gallery-meta"><small><%= img.src %></small>
+          <form method="post" action="/admin/product/<%= product.id %>/images/delete" onsubmit="return confirm('Remove this image from the product?')">
+            <input type="hidden" name="image" value="<%= img.src %>"><button class="btn-tiny danger">Remove</button>
+          </form>
+        </div>
+      </div>
+    <% }) %>
+  </div>
+</section>
+<%- include('../partials/admin-foot') %>

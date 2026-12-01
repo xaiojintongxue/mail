@@ -1,0 +1,19 @@
+<article class="product-card">
+  <a class="product-image" href="/product/<%= p.slug %>">
+    <% const images = typeof p.images_json === 'string' ? JSON.parse(p.images_json || '[]') : (p.images || []); %>
+    <% if (images.length) { %><img src="<%= images[0] %>" alt="<%= lang === 'zh' ? p.name_zh : p.name_en %>" loading="lazy">
+    <% } else { %><div class="image-placeholder"><%= (lang === 'zh' ? p.name_zh : p.name_en).slice(0, 1) %></div><% } %>
+    <% if (p.flash_active) { %><span class="sale-tag"><%= t('flash_sale') %></span><% } %>
+  </a>
+  <div class="product-body">
+    <h3><a href="/product/<%= p.slug %>"><%= lang === 'zh' ? p.name_zh : p.name_en %></a></h3>
+    <div class="price-row">
+      <strong class="price"><%= money(p.flash_active && p.flash_price_cents ? p.flash_price_cents : p.price_cents) %></strong>
+      <% if (p.compare_at_cents) { %><del><%= money(p.compare_at_cents) %></del><% } %>
+    </div>
+    <div class="card-foot">
+      <span class="stock-text <%= p.stock < 5 ? 'low' : '' %>"><%= p.stock > 0 ? (p.stock < 5 ? t('low_stock') + ' ' + p.stock : t('in_stock')) : t('out_of_stock') %></span>
+      <button class="btn-small add-cart" data-id="<%= p.id %>" <%= p.stock <= 0 ? 'disabled' : '' %>><%= t('add_to_cart') %></button>
+    </div>
+  </div>
+</article>

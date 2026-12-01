@@ -1,0 +1,36 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Products & inventory</h2><div class="row-actions"><a class="btn-small" href="/admin/categories">Categories</a><a class="btn btn-primary btn-sm" href="/admin/product/new">+ New product</a></div></div>
+<section class="admin-panel">
+  <div class="table-wrap">
+    <table class="admin-table">
+      <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Flash</th><th>Actions</th></tr></thead>
+      <tbody>
+      <% products.forEach(p => { %>
+        <tr>
+          <td><div class="cell-product"><% const imgs = JSON.parse(p.images_json || '[]'); %><% if (imgs.length) { %><img src="<%= imgs[0] %>" alt=""><% } %><div><strong><%= p.name_en %></strong><small class="muted"><%= p.name_zh %></small></div></div></td>
+          <td><small><%= p.sku %></small></td>
+          <td><%= lang === 'zh' ? p.category_zh : p.category_en || '-' %></td>
+          <td><%= money(p.price_cents) %></td>
+          <td>
+            <form method="post" action="/admin/product/<%= p.id %>/stock" class="stock-form">
+              <input type="number" name="stock" value="<%= p.stock %>" min="0" class="<%= p.stock < 5 ? 'stock-low' : '' %>">
+              <button class="btn-tiny" title="Save stock">✓</button>
+            </form>
+            <% if (p.stock < 5) { %><small class="text-danger">Low stock</small><% } %>
+          </td>
+          <td><span class="badge badge-<%= p.status %>"><%= p.status === 'active' ? 'Live' : 'Hidden' %></span></td>
+          <td><form method="post" action="/admin/product/<%= p.id %>/flash"><button class="btn-tiny <%= p.flash_active ? 'active-flash' : '' %>"><%= p.flash_active ? 'ON' : 'OFF' %></button></form></td>
+          <td><div class="row-actions">
+            <form method="post" action="/admin/product/<%= p.id %>/toggle"><button class="btn-tiny"><%= p.status === 'active' ? 'Unlist' : 'List' %></button></form>
+            <a class="btn-tiny" href="/admin/product/<%= p.id %>/edit">Edit</a>
+            <a class="btn-tiny" href="/product/<%= p.slug %>?preview=1" target="_blank">Preview</a>
+            <a class="btn-tiny" href="/admin/product/<%= p.id %>/images">Images</a>
+            <form method="post" action="/admin/product/<%= p.id %>/delete" onsubmit="return confirm('Delete this product permanently?')"><button class="btn-tiny danger">Del</button></form>
+          </div></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<%- include('../partials/admin-foot') %>

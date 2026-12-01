@@ -1,0 +1,31 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Server status & backups</h2><span class="muted">Live resource usage</span></div>
+<section class="admin-panel">
+  <div class="gauge-grid big">
+    <div class="gauge"><span>CPU usage</span><strong><%= status.cpuPercent %>%</strong><div class="bar"><i style="width:<%= status.cpuPercent %>%"></i></div><small>Load average: <%= status.load %></small></div>
+    <div class="gauge"><span>Memory</span><strong><%= status.memPercent %>%</strong><div class="bar"><i style="width:<%= status.memPercent %>%"></i></div><small>System memory in use</small></div>
+    <div class="gauge"><span>Disk used</span><strong><%= status.diskPercent %>%</strong><div class="bar"><i style="width:<%= status.diskPercent %>%"></i></div><small><%= (status.diskFree / 1024 ** 3).toFixed(1) %> GB free of <%= (status.diskTotal / 1024 ** 3).toFixed(1) %> GB</small></div>
+  </div>
+  <div class="meta-list">
+    <div><span>Node.js</span><strong><%= status.node %></strong></div>
+    <div><span>Platform</span><strong><%= status.platform %></strong></div>
+    <div><span>App uptime</span><strong><%= Math.floor(status.uptime / 3600) %>h <%= Math.floor((status.uptime % 3600) / 60) %>m</strong></div>
+    <div><span>Project size</span><strong><%= (backupSize / 1024 ** 2).toFixed(1) %> MB</strong></div>
+  </div>
+  <% status.warnings.forEach(w => { %><div class="warning <%= w.level %>"><strong>Action needed:</strong> <%= w.text %></div><% }) %>
+  <% if (!status.warnings.length) { %><p class="ok-line">✓ CPU, memory and disk are within safe limits. No upgrade needed.</p><% } %>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>One-click backup</h2></div>
+  <p class="muted">Backs up the SQLite database and uploaded images to <code>data/backups/</code> on this server. Available space is checked first; if it is not enough, no backup is created and you will see a clear warning.</p>
+  <button class="btn btn-primary" id="backupButton">Create backup now</button>
+  <div id="backupResult"></div>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Existing backups</h2></div>
+  <div class="table-wrap"><table><thead><tr><th>Folder</th><th>Size</th><th>Actions</th></tr></thead><tbody>
+  <% backups.forEach(b => { %><tr><td><strong><%= b.name %></strong></td><td><%= (b.size / 1024 / 1024).toFixed(1) %> MB</td>
+    <td><div class="row-actions"><a class="btn-tiny" href="/admin/backup/download/<%= b.name %>">Download DB</a>
+      <form method="post" action="/admin/backup/delete/<%= b.name %>" onsubmit="return confirm('Delete this backup?')"><button class="btn-tiny danger">Delete</button></form></div></td></tr><% }) %>
+  </tbody></table></div>
+  <% if (!backups.length) { %><p class="muted">No backups yet.</p><% } %>
+</section>
+<%- include('../partials/admin-foot') %>

@@ -1,0 +1,31 @@
+<%- include('partials/site-head') %>
+<main class="container section page-top">
+  <div class="page-heading"><h1><%= t('all_products') %></h1><p class="muted"><%= t('showing_results', { count: total }) %></p></div>
+  <form class="filter-bar" method="get" action="/shop">
+    <input type="search" name="q" value="<%= query.q || '' %>" placeholder="<%= t('search_products') %>" aria-label="<%= t('search_products') %>">
+    <select name="category" aria-label="<%= t('filter_category') %>">
+      <option value=""><%= t('filter_all') %></option>
+      <% categories.forEach(c => { %><option value="<%= c.slug %>" <%= query.category === c.slug ? 'selected' : '' %>><%= lang === 'zh' ? c.name_zh : c.name_en %></option><% }) %>
+    </select>
+    <select name="sort" aria-label="<%= t('sort') %>">
+      <option value="new" <%= query.sort === 'new' || !query.sort ? 'selected' : '' %>><%= t('sort_new') %></option>
+      <option value="low" <%= query.sort === 'low' ? 'selected' : '' %>><%= t('sort_low') %></option>
+      <option value="high" <%= query.sort === 'high' ? 'selected' : '' %>><%= t('sort_high') %></option>
+    </select>
+    <% if (query.lang) { %><input type="hidden" name="lang" value="<%= query.lang %>"><% } %>
+    <button class="btn btn-primary"><%= t('search') %></button>
+  </form>
+  <% if (products.length) { %>
+    <div class="product-grid">
+      <% products.forEach(p => { %><%- include('partials/product-card', { p: p }) %><% }) %>
+    </div>
+    <% if (pages > 1) { %>
+      <nav class="pagination" aria-label="Pagination">
+        <% for (let i = 1; i <= pages; i++) { %>
+          <a class="<%= i === page ? 'active' : '' %>" href="?page=<%= i %><% if (query.category) { %>&category=<%= query.category %><% } %><% if (query.q) { %>&q=<%= encodeURIComponent(query.q) %><% } %><% if (query.lang) { %>&lang=<%= query.lang %><% } %>"><%= i %></a>
+        <% } %>
+      </nav>
+    <% } %>
+  <% } else { %><div class="empty-panel"><p><%= t('no_products') %></p></div><% } %>
+</main>
+<%- include('partials/site-foot') %>

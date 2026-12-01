@@ -1,0 +1,21 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Support tickets</h2><span class="muted"><%= tickets.length %> submissions</span></div>
+<section class="admin-panel">
+<% tickets.forEach(t => { %>
+  <div class="announcement-row">
+    <div class="meta-list">
+      <div><span>Ticket</span><strong>#<%= t.id %> · <%= t.email %> · <%= t.created_at %></strong></div>
+      <div><span>Status</span><strong><%= t.status %></strong></div>
+      <div><span>Message</span><strong style="white-space:pre-wrap"><%= t.message %></strong></div>
+      <% if (t.image) { %><div><span>Image</span><strong><a href="<%= t.image %>" target="_blank">View attachment ↗</a></strong></div><% } %>
+    </div>
+    <form method="post" action="/admin/support/<%= t.id %>/status" class="row-actions admin-form">
+      <select name="status"><option value="open" <%= t.status === 'open' ? 'selected' : '' %>>Open</option><option value="closed" <%= t.status === 'closed' ? 'selected' : '' %>>Closed</option></select>
+      <input name="admin_note" value="<%= t.admin_note %>" placeholder="Internal note">
+      <button class="btn btn-primary btn-sm">Save</button>
+    </form>
+  </div>
+<% }) %>
+<% if (!tickets.length) { %><p class="muted">No support tickets yet.</p><% } %>
+</section>
+<%- include('../partials/admin-foot') %>

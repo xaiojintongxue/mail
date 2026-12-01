@@ -1,0 +1,28 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('dashboard') %></h1>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <div class="stat-cards">
+        <div class="stat-card"><span><%= t('order_count') %></span><strong><%= totals.n %></strong></div>
+        <div class="stat-card"><span><%= t('spend_total') %></span><strong><%= money(totals.s) %></strong></div>
+        <div class="stat-card"><span><%= t('returns') %></span><strong><%= returns.length %></strong></div>
+      </div>
+      <div class="retention-note">ℹ <%= t('retention_notice', { period: periodLabel }) %></div>
+      <div class="section-head"><h2><%= t('recent_orders') %></h2><a class="text-link" href="/account/orders"><%= t('all') %> →</a></div>
+      <div class="table-wrap">
+        <table><thead><tr><th><%= t('order_no') %></th><th><%= t('order_date') %></th><th><%= t('order_status') %></th><th><%= t('order_total') %></th><th></th></tr></thead>
+        <tbody><% orders.forEach(o => { %><tr>
+          <td><strong><%= o.order_no %></strong></td><td><%= o.created_at.slice(0, 10) %></td>
+          <td><span class="badge badge-<%= o.status %>"><%= t(o.status) %></span></td><td><%= money(o.total_cents) %></td>
+          <td><a href="/account/order/<%= o.order_no %>"><%= t('view_order') %></a></td>
+        </tr><% }) %></tbody></table>
+        <% if (!orders.length) { %><p class="muted pad"><%= t('no_orders') %></p><% } %>
+      </div>
+      <div class="section-head"><h2><%= t('my_reviews') %></h2><a class="text-link" href="/account/reviews"><%= t('all') %> →</a></div>
+      <p class="muted"><% reviews.forEach(r => { %><span class="chip">★ <%= r.rating %> <%= r.name_en %></span><% }) %><% if (!reviews.length) { %><%= t('no_reviews') %><% } %></p>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

@@ -1,0 +1,12 @@
+node_modules/
+data/shop.db
+data/shop.db-wal
+data/shop.db-shm
+data/backups/
+data/admin-initial-password.txt
+public/uploads/products/
+public/uploads/img-*
+public/uploads/support-*
+.tmp-*
+.workbuddy/
+*.log

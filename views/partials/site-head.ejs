@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="<%= lang %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : siteName %></title>
+  <meta name="description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : siteName %>">
+  <% if (typeof canonical !== 'undefined' && canonical) { %><link rel="canonical" href="<%= canonical %>"><% } %>
+  <link rel="alternate" hreflang="en" href="<%= (typeof canonical !== 'undefined' && canonical || '/') %>?lang=en">
+  <link rel="alternate" hreflang="zh" href="<%= (typeof canonical !== 'undefined' && canonical || '/') %>?lang=zh">
+  <meta property="og:title" content="<%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : siteName %>">
+  <meta property="og:description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : siteName %>">
+  <% if (typeof pageImage !== 'undefined' && pageImage) { %><meta property="og:image" content="<%= pageImage %>"><% } %>
+  <meta name="theme-color" content="#14231f">
+  <link rel="icon" href="/uploads/demo/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/site.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"OnlineStore","name":"<%= siteName %>","url":"/"}</script>
+</head>
+<body>
+<header class="site-header">
+  <div class="container nav-wrap">
+    <a class="brand" href="/" aria-label="<%= siteName %>"><span class="brand-mark">N</span><span><%= siteName %></span></a>
+    <button class="nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
+    <nav class="main-nav" id="mainNav">
+      <a href="/"><%= t('nav_home') %></a>
+      <a href="/shop"><%= t('nav_shop') %></a>
+      <a href="/cart"><%= t('nav_cart') %> <span class="cart-badge" id="cartBadge">0</span></a>
+      <% if (user) { %><a href="/account"><%= t('nav_account') %></a><% } else { %><a href="/login"><%= t('login') %></a><% } %>
+      <a class="lang-switch" href="?lang=<%= lang === 'zh' ? 'en' : 'zh' %>" title="<%= t('switch_language') %>"><%= lang === 'zh' ? 'EN' : '中文' %></a>
+    </nav>
+  </div>
+</header>
+<% if (flash && (flash.success || flash.error)) { %>
+<div class="container flash-wrap"><div class="flash <%= flash.error ? 'flash-error' : 'flash-success' %>"><%= flash.error || flash.success %></div></div>
+<% } %>

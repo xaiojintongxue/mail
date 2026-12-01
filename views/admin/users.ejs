@@ -1,0 +1,15 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Customers</h2><span class="muted"><%= users.length %> registered</span></div>
+<section class="admin-panel"><div class="table-wrap"><table><thead><tr><th>ID</th><th>Email</th><th>Name</th><th>Registered</th><th>Country / region</th><th>Device</th><th>Orders</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody>
+<% users.forEach(u => { %><tr>
+  <td>#<%= u.id %></td><td><strong><%= u.email %></strong></td><td><%= u.name %></td>
+  <td><%= u.created_at.slice(0, 10) %></td>
+  <td><%= u.country || u.signup_country || '-' %></td>
+  <td><small><%= u.device_info || '-' %></small></td>
+  <td><%= db.prepare('SELECT COUNT(*) n FROM orders WHERE user_id=?').get(u.id).n %></td>
+  <td><%= u.last_login_at ? u.last_login_at.slice(0,10) : '-' %></td>
+  <td><span class="badge badge-<%= u.status %>"><%= u.status %></span></td>
+  <td><a class="btn-tiny" href="/admin/user/<%= u.id %>">Open</a></td>
+</tr><% }) %>
+</tbody></table></div></section>
+<%- include('../partials/admin-foot') %>

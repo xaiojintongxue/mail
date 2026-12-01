@@ -1,0 +1,80 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <a class="back-link" href="/account/orders">← <%= t('orders') %></a>
+  <div class="order-title">
+    <div><h1><%= order.order_no %></h1><p class="muted"><%= t('order_placed') %>: <%= order.created_at.slice(0, 16).replace('T', ' ') %></p></div>
+    <span class="badge badge-<%= order.status %>"><%= t(order.status) %></span>
+  </div>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <div class="panel">
+        <h2><%= t('items') %></h2>
+        <div class="line-items">
+          <% items.forEach(i => { %>
+            <div class="line-item">
+              <% if (i.image) { %><img src="<%= i.image %>" alt=""><% } %>
+              <div class="line-info"><strong><%= lang === 'zh' ? i.name_zh : i.name_en %></strong><small class="muted"><%= t('qty') %>: <%= i.qty %></small></div>
+              <strong><%= money(i.price_cents * i.qty) %></strong>
+            </div>
+          <% }) %>
+        </div>
+        <div class="summary-line"><span><%= t('subtotal') %></span><strong><%= money(order.subtotal_cents) %></strong></div>
+        <div class="summary-line"><span><%= t('shipping_fee') %></span><strong><%= money(order.shipping_cents) %></strong></div>
+        <div class="summary-line total"><span><%= t('total') %></span><strong><%= money(order.total_cents) %></strong></div>
+        <div class="meta-list">
+          <div><span><%= t('payment_status') %></span><strong><%= payment ? t(payment.status === 'paid' ? 'paid' : 'unpaid') : '-' %> <%= payment ? '(' + payment.provider + ')' : '' %></strong></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2><%= t('tracking') %></h2>
+        <% if (order.tracking_no) { %>
+          <div class="tracking-head">
+            <div><span class="muted"><%= t('carrier') %></span><strong><%= tracking.carrier %></strong></div>
+            <div><span class="muted"><%= t('tracking_number') %></span><strong><%= tracking.number %></strong></div>
+            <% if (tracking.officialUrl) { %><a class="btn-small" href="<%= tracking.officialUrl %>" target="_blank" rel="noopener"><%= t('carrier_site') %></a><% } %>
+          </div>
+          <div class="tracking-status"><%= tracking.live ? (tracking.status || t('live_tracking')) : (tracking.error ? t('tracking_unavailable') : t('local_updates')) %></div>
+          <ol class="timeline">
+            <% const allEvents = [...(tracking.checkpoints || []), ...(tracking.localEvents || [])]; %>
+            <% allEvents.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> <%= e.time || e.event_time %></small></div></li><% }) %>
+            <% if (!allEvents.length) { %><li><span class="dot"></span><div><strong><%= t('order_placed') %></strong><p><%= order.created_at %></p></div></li><% } %>
+          </ol>
+          <button class="btn-ghost btn-small" id="refreshTracking" data-order="<%= order.order_no %>"><%= t('refresh_tracking') %> </button>
+        <% } else { %><p class="muted"><%= t('no_tracking') %></p><% } %>
+      </div>
+
+      <div class="panel">
+        <h2><%= t('shipping_address') %></h2>
+        <p><%= order.shipping_name %><br><%= order.shipping_address %><br><%= order.shipping_city %> <%= order.shipping_postal %><br><%= order.shipping_country %><br><%= order.shipping_phone %></p>
+      </div>
+
+      <% if (returns.length) { %>
+      <div class="panel">
+        <h2><%= t('returns') %></h2>
+        <% returns.forEach(r => { %><div class="return-line"><a href="/account/return/<%= r.rma_no %>"><%= r.rma_no %></a><span class="badge badge-<%= r.status %>"><%= t(r.status) %></span></div><% }) %>
+      </div>
+      <% } %>
+
+      <% if (order.status === 'completed') { %>
+      <div class="panel">
+        <h2><%= t('write_review') %></h2>
+        <% items.forEach(i => { %>
+          <% if (!reviewed.includes(i.product_id)) { %>
+          <form class="review-form compact" data-product="<%= i.product_id %>">
+            <strong><%= lang === 'zh' ? i.name_zh : i.name_en %></strong>
+            <div class="stars-row"><% for (let n = 1; n <= 5; n++) { %><label><input type="radio" name="rating" value="<%= n %>" <%= n === 5 ? 'checked' : '' %>><span>★</span></label><% } %></div>
+            <input name="title" placeholder="<%= t('review_title') %>" required>
+            <textarea name="body" rows="2" placeholder="<%= t('review_body') %>" required></textarea>
+            <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off">
+            <button class="btn-small"><%= t('submit_review') %></button>
+          </form>
+          <% } %>
+        <% }) %>
+      </div>
+      <% } %>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

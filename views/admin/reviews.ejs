@@ -1,0 +1,15 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Product reviews</h2><span class="muted"><%= reviews.length %> total</span></div>
+<section class="admin-panel"><div class="table-wrap"><table><thead><tr><th>Product</th><th>User</th><th>Rating</th><th>Title</th><th>Review</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+<% reviews.forEach(r => { %><tr>
+  <td><strong><%= r.product_name || (lang === 'zh' ? '已删除商品' : 'Deleted product') %></strong><br><small class="muted"><%= r.product_slug || ('#' + r.product_id) %></small></td>
+  <td><%= r.user_name || r.user_email || '#' + r.user_id %><br><small class="muted"><%= r.user_email || '' %></small></td>
+  <td><span class="rating-badge rating-<%= r.rating %>"><%= r.rating %> <small><%= lang === 'zh' ? '分' : 'pts' %></small></span>
+    <span class="stars-inline"><% for(let i=1;i<=5;i++) { %><%= i <= r.rating ? '★' : '☆' %><% } %></span></td>
+  <td><%= r.title %></td><td><%= r.body.slice(0, 100) %></td>
+  <td><span class="badge badge-<%= r.status %>"><%= r.status %></span></td>
+  <td><div class="row-actions"><form method="post" action="/admin/reviews/<%= r.id %>/toggle"><button class="btn-tiny"><%= r.status === 'visible' ? 'Hide' : 'Show' %></button></form>
+    <form method="post" action="/admin/reviews/<%= r.id %>/delete" onsubmit="return confirm('Delete review?')"><button class="btn-tiny danger">Del</button></form></div></td>
+</tr><% }) %>
+</tbody></table></div></section>
+<%- include('../partials/admin-foot') %>

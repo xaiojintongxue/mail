@@ -1,0 +1,924 @@
+'use strict';
+const express = require('express');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const multer = require('multer');
+const { db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings, hashPassword, verifyPassword, encryptText, decryptText, log } = require('../db');
+const { requireAdmin, setFlash, clientIp, utcNow, parseJson, asyncRoute } = require('../util');
+const { CARRIERS, carrierById, addTrackingEvent } = require('../shipping');
+const { refundPayment } = require('../payments');
+const { translateText } = require('../translate');
+const { transport: mailTransport } = require('../mail');
+const { translateAdminHtml } = require('../admin-i18n');
+
+const router = express.Router();
+const CURRENCIES = [
+  ['EUR', 'Euro (€)'], ['USD', 'US Dollar ($)'], ['GBP', 'British Pound (£)'], ['CNY', 'Chinese Yuan (¥)'],
+  ['JPY', 'Japanese Yen (¥)'], ['CAD', 'Canadian Dollar (C$)'], ['AUD', 'Australian Dollar (A$)'],
+  ['CHF', 'Swiss Franc (CHF)'], ['SEK', 'Swedish Krona (kr)'], ['NOK', 'Norwegian Krone (kr)'],
+  ['DKK', 'Danish Krone (kr)'], ['PLN', 'Polish Złoty (zł)'], ['HKD', 'Hong Kong Dollar (HK$)'], ['SGD', 'Singapore Dollar (S$)']
+];
+const PERMISSIONS = [
+  ['products', 'Products & stock'], ['orders', 'Orders & shipping'], ['returns', 'Returns'],
+  ['customers', 'Customers'], ['content', 'Announcements & reviews'], ['analytics', 'Analytics'],
+  ['logs', 'Logs'], ['system', 'System & backup'], ['settings', 'Settings']
+];
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  filename: (req, file, cb) => {
+    const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg' }[file.mimetype] || '';
+    cb(null, 'img-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext);
+  }
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 20 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    if (/^image\/(jpeg|png|webp|gif|svg\+xml)$/.test(file.mimetype)) cb(null, true);
+    else cb(new Error('Only image files are allowed'));
+  }
+});
+
+router.use((req, res, next) => {
+  if (req.lang === 'zh') {
+    const originalRender = res.render.bind(res);
+    res.render = function (view, options, done) {
+      if (typeof options === 'function') { done = options; options = {}; }
+      originalRender(view, options || {}, (err, html) => {
+        if (err) return done ? done(err) : res.status(500).send(err.message);
+        const translated = translateAdminHtml(html);
+        if (done) return done(null, translated);
+        res.send(translated);
+      });
+    };
+  }
+  next();
+});
+
+router.get('/login', (req, res) => {
+  if (req.admin) return res.redirect('/admin');
+  res.render('admin/login', { pageTitle: 'Admin sign in', layout: 'admin/layout' });
+});
+router.post('/login', (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const admin = db.prepare('SELECT * FROM admins WHERE username=?').get(username);
+  if (!admin || !admin.active || !verifyPassword(String(req.body.password || ''), admin.password_hash)) {
+    log('warn', 'auth', 'Failed admin login', { username }, clientIp(req));
+    setFlash(res, 'error', 'Invalid username or password');
+    return res.redirect('/admin/login');
+  }
+  const { createSession } = require('../util');
+  createSession(res, 'admin', admin.id);
+  db.prepare('UPDATE admins SET last_login_at=? WHERE id=?').run(utcNow(), admin.id);
+  log('info', 'auth', 'Admin signed in', { username }, clientIp(req), 'admin', admin.id);
+  res.redirect('/admin');
+});
+router.get('/logout', (req, res) => {
+  if (req.admin) log('info', 'auth', 'Admin signed out', {}, clientIp(req), 'admin', req.admin.id);
+  require('../util').destroySession(req, res);
+  res.redirect('/admin/login');
+});
+
+router.use(requireAdmin);
+function adminCan(req, key) {
+  if (req.admin.role === 'superadmin') return true;
+  const perms = parseJson(req.admin.permissions_json, []);
+  return Array.isArray(perms) && perms.includes(key);
+}
+router.use((req, res, next) => {
+  res.locals.adminLayout = true;
+  res.locals.adminSection = req.path.split('/')[2] || '';
+  res.locals.settings = getAllSettings();
+  res.locals.carriers = CARRIERS;
+  res.locals.currencies = CURRENCIES;
+  res.locals.permissions = PERMISSIONS;
+  res.locals.carrierById = carrierById;
+  res.locals.statusLabel = statusLabel;
+  res.locals.adminCan = (key) => adminCan(req, key);
+  next();
+});
+router.use((req, res, next) => {
+  const p = req.path;
+  let key = null;
+  if (p.startsWith('/products') || p.startsWith('/product') || p.startsWith('/categories') || p.startsWith('/api/translate')) key = 'products';
+  else if (p.startsWith('/orders') || p.startsWith('/order')) key = 'orders';
+  else if (p.startsWith('/returns') || p.startsWith('/return')) key = 'returns';
+  else if (p.startsWith('/users') || p.startsWith('/user/') || p.startsWith('/support')) key = 'customers';
+  else if (p.startsWith('/admins')) return next();
+  else if (p.startsWith('/announcements') || p.startsWith('/reviews')) key = 'content';
+  else if (p.startsWith('/analytics')) key = 'analytics';
+  else if (p.startsWith('/logs')) key = 'logs';
+  else if (p.startsWith('/system') || p.startsWith('/backup')) key = 'system';
+  else if (p.startsWith('/settings')) key = 'settings';
+  if (key && !adminCan(req, key)) return res.status(403).render('admin/forbidden', { pageTitle: 'Access denied' });
+  next();
+});
+
+async function fillTranslations(body) {
+  for (const [src, dst, from, to] of [['name_en', 'name_zh', 'en', 'zh'], ['name_zh', 'name_en', 'zh', 'en'],
+    ['desc_en', 'desc_zh', 'en', 'zh'], ['desc_zh', 'desc_en', 'zh', 'en']]) {
+    if (!String(body[dst] || '').trim() && String(body[src] || '').trim()) {
+      body[dst] = await translateText(body[src], from, to);
+    }
+  }
+}
+function toUtcIso(localDatetime) {
+  if (!localDatetime) return null;
+  const d = new Date(localDatetime);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+function adminLog(req, category, message, meta = {}) {
+  log('info', category, message, meta, clientIp(req), 'admin', req.admin.id);
+}
+function statusLabel(status, lang) {
+  const map = {
+    pending: ['Pending', '待处理'], paid: ['Paid', '已支付'], processing: ['Processing', '处理中'],
+    shipped: ['Shipped', '已发货'], completed: ['Completed', '已完成'], cancelled: ['Cancelled', '已取消'],
+    refunded: ['Refunded', '已退款'], approved: ['Approved', '已批准'], rejected: ['Rejected', '已拒绝'],
+    received: ['Received', '已收货'], closed: ['Closed', '已关闭'], visible: ['Visible', '显示'], hidden: ['Hidden', '隐藏']
+  };
+  const e = map[status] || [status, status];
+  return lang === 'zh' ? e[1] : e[0];
+}
+
+function cpuSample() {
+  const cpus = os.cpus();
+  const total = cpus.reduce((a, c) => {
+    const t = Object.values(c.times).reduce((x, y) => x + y, 0);
+    return { idle: a.idle + c.times.idle, total: a.total + t };
+  }, { idle: 0, total: 0 });
+  return total;
+}
+let lastCpu = cpuSample();
+async function systemStatus() {
+  const before = lastCpu;
+  await new Promise(r => setTimeout(r, 120));
+  const after = cpuSample();
+  lastCpu = after;
+  const totalDiff = after.total - before.total || 1;
+  const idleDiff = after.idle - before.idle;
+  const cpuPercent = Math.max(0, Math.min(100, Math.round((1 - idleDiff / totalDiff) * 100)));
+  const memPercent = Math.round((1 - os.freemem() / os.totalmem()) * 100);
+  let fsInfo;
+  try { fsInfo = fs.statfsSync(path.join(__dirname, '..', '..')); } catch { fsInfo = null; }
+  const diskTotal = fsInfo ? fsInfo.blocks * fsInfo.bsize : 0;
+  const diskFree = fsInfo ? fsInfo.bavail * fsInfo.bsize : 0;
+  const diskPercent = fsInfo ? Math.round((1 - diskFree / diskTotal) * 100) : 0;
+  const warnings = [];
+  if (cpuPercent > 85) warnings.push({ level: 'danger', text: `CPU usage is ${cpuPercent}%. Reduce image processing/backup frequency, or upgrade the server vCPU (System → Server status).` });
+  else if (cpuPercent > 70) warnings.push({ level: 'warn', text: `CPU usage is ${cpuPercent}%. Watch traffic spikes and consider a larger plan.` });
+  if (memPercent > 90) warnings.push({ level: 'danger', text: `Memory usage is ${memPercent}%. Restart the app after saving a backup, or upgrade RAM (System → Server status).` });
+  else if (memPercent > 80) warnings.push({ level: 'warn', text: `Memory usage is ${memPercent}%. Consider upgrading RAM if it stays high.` });
+  if (diskFree < 2 * 1024 ** 3 || diskPercent > 92) warnings.push({ level: 'danger', text: `Disk space is low (${(diskFree / 1024 ** 3).toFixed(1)} GB free). Clean old backups in System → Backups or expand storage before the next backup.` });
+  return {
+    cpuPercent, memPercent, diskPercent, diskTotal, diskFree,
+    uptime: Math.round(process.uptime()), load: os.loadavg().map(n => n.toFixed(2)).join(' / '),
+    node: process.version, platform: os.platform() + ' ' + os.arch(), warnings
+  };
+}
+const ANALYTICS_RANGES = {
+  '24h': 1, '3d': 3, '7d': 7, '30d': 30, '180d': 180, '365d': 365
+};
+function analytics(range) {
+  range = ANALYTICS_RANGES[range] ? range : '7d';
+  const days = ANALYTICS_RANGES[range];
+  const now = new Date();
+  const labels = [];
+  let visits = [], orders = [], revenue = [], productViews = [], uv = [], gmv = [];
+  let startDate, dayKeys = [];
+
+  if (range === '24h') {
+    const keys = [];
+    for (let i = 23; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 3600000);
+      const key = d.toISOString().slice(0, 13);
+      keys.push(key);
+      labels.push(String(d.getUTCHours()).padStart(2, '0') + ':00');
+    }
+    startDate = keys[0] + ':00:00.000Z';
+    const visitRows = db.prepare('SELECT hour_key,visits FROM hourly_stats WHERE hour_key>=?').all(keys[0]);
+    const pvRows = db.prepare('SELECT hour_key,SUM(views) n FROM product_hourly_stats WHERE hour_key>=? GROUP BY hour_key').all(keys[0]);
+    const orderRows = db.prepare("SELECT substr(created_at,1,13) k,COUNT(*) n FROM orders WHERE created_at>=? GROUP BY k").all(startDate);
+    const revRows = db.prepare("SELECT substr(paid_at,1,13) k,SUM(total_cents) n FROM orders WHERE paid_at>=? GROUP BY k").all(startDate);
+    const gmvRows = db.prepare("SELECT substr(created_at,1,13) k,SUM(total_cents) n FROM orders WHERE created_at>=? GROUP BY k").all(startDate);
+    const map = rows => Object.fromEntries(rows.map(r => [r.k, r.n]));
+    const vm = map(visitRows), pm = map(pvRows), om = map(orderRows), rm = map(revRows), gm = map(gmvRows);
+    const uvRows = db.prepare("SELECT substr(visited_at,1,13) k,COUNT(DISTINCT ip||':'||user_id) n FROM visitor_log WHERE visited_at>=? GROUP BY k").all(startDate);
+    const um = map(uvRows);
+    keys.forEach(k => {
+      visits.push(vm[k] || 0); productViews.push(pm[k] || 0);
+      orders.push(om[k] || 0); revenue.push(Math.round((rm[k] || 0) / 100));
+      gmv.push(Math.round((gm[k] || 0) / 100)); uv.push(um[k] || 0);
+    });
+  } else {
+    dayKeys = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+      dayKeys.push(d.toISOString().slice(0, 10));
+    }
+    startDate = dayKeys[0] + 'T00:00:00.000Z';
+    const bucketKey = day => {
+      if (days >= 180) return day.slice(0, 7);
+      if (days >= 30) {
+        const idx = dayKeys.indexOf(day);
+        return dayKeys[Math.floor(idx / 7) * 7];
+      }
+      return day;
+    };
+    const buckets = [];
+    dayKeys.forEach(day => {
+      const k = bucketKey(day);
+      if (!buckets.includes(k)) buckets.push(k);
+    });
+    buckets.forEach(k => labels.push(days >= 180 ? k : k.slice(5)));
+    const index = Object.fromEntries(buckets.map((k, i) => [k, i]));
+    const zero = () => buckets.map(() => 0);
+    const v = zero(), pv = zero(), o = zero(), r = zero(), g = zero(), u = zero();
+    db.prepare('SELECT stat_date,visits,product_views,orders,revenue_cents FROM daily_stats WHERE stat_date>=?').all(dayKeys[0])
+      .forEach(row => {
+        const i = index[bucketKey(row.stat_date)]; if (i === undefined) return;
+        v[i] += row.visits; pv[i] += row.product_views; o[i] += row.orders; r[i] += row.revenue_cents;
+      });
+    db.prepare('SELECT substr(created_at,1,10) day,COUNT(*) n FROM orders WHERE created_at>=? GROUP BY day').all(startDate)
+      .forEach(row => { const i = index[bucketKey(row.day)]; if (i !== undefined) o[i] += row.n; });
+    db.prepare('SELECT substr(paid_at,1,10) day,SUM(total_cents) n FROM orders WHERE paid_at>=? GROUP BY day').all(startDate)
+      .forEach(row => { const i = index[bucketKey(row.day)]; if (i !== undefined) r[i] += row.n; });
+    db.prepare('SELECT substr(created_at,1,10) day,SUM(total_cents) n FROM orders WHERE created_at>=? GROUP BY day').all(startDate)
+      .forEach(row => { const i = index[bucketKey(row.day)]; if (i !== undefined) g[i] += row.n; });
+    db.prepare('SELECT stat_date,SUM(views) n FROM product_daily_stats WHERE stat_date>=? GROUP BY stat_date').all(dayKeys[0])
+      .forEach(row => { const i = index[bucketKey(row.stat_date)]; if (i !== undefined) pv[i] += row.n; });
+    db.prepare("SELECT substr(visited_at,1,10) day,COUNT(DISTINCT ip||':'||user_id) n FROM visitor_log WHERE visited_at>=? GROUP BY day").all(startDate)
+      .forEach(row => { const i = index[bucketKey(row.day)]; if (i !== undefined) u[i] += row.n; });
+    visits = v; productViews = pv; orders = o; revenue = r.map(n => Math.round(n / 100));
+    gmv = g.map(n => Math.round(n / 100)); uv = u;
+  }
+
+  const catStart = range === '24h' ? startDate.slice(0, 10) : dayKeys[0];
+  const hourStart = new Date(now.getTime() - 23 * 3600000).toISOString().slice(0, 13);
+
+  // ── KPI metrics ──
+  const totalOrders = orders.reduce((a, b) => a + b, 0);
+  const totalGmvCents = db.prepare("SELECT COALESCE(SUM(total_cents),0) n FROM orders WHERE created_at>=?").get(startDate).n;
+  const paidOrders = db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_cents),0) s FROM orders WHERE paid_at>=? AND status IN ('paid','processing','shipped','completed')").get(startDate);
+  const refundRow = db.prepare("SELECT COALESCE(SUM(r.amount_cents),0) n,COUNT(*) c FROM refunds r WHERE r.created_at>=? AND r.status IN ('paid','refunded')").get(startDate);
+  const newUsers = db.prepare('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(startDate).n;
+  const pendingShip = db.prepare("SELECT COUNT(*) n FROM orders WHERE status IN ('paid','processing')").get().n;
+  const pendingAfter = db.prepare("SELECT COUNT(*) n FROM returns WHERE status='pending'").get().n;
+  const totalReturns = db.prepare('SELECT COUNT(*) n FROM returns WHERE created_at>=?').get(startDate).n;
+  const totalPaidOrders = paidOrders.n || 1;
+  const netSalesCents = (paidOrders.s || 0) - (refundRow.n || 0);
+  const aov = totalOrders ? Math.round(totalGmvCents / totalOrders) : 0;
+  const conversionRate = totalOrders ? ((paidOrders.n / totalOrders) * 100).toFixed(1) : '0.0';
+  const returnRate = totalOrders ? ((totalReturns / totalOrders) * 100).toFixed(1) : '0.0';
+  const refundRate = paidOrders.s ? ((refundRow.n / paidOrders.s) * 100).toFixed(1) : '0.0';
+
+  // ── Cart abandonment ──
+  const cartAdds = db.prepare("SELECT COUNT(*) n FROM cart_events WHERE event_type='add' AND created_at>=?").get(startDate).n;
+  const cartCheckouts = db.prepare("SELECT COUNT(*) n FROM cart_events WHERE event_type='checkout' AND created_at>=?").get(startDate).n;
+  const cartAbandonRate = cartAdds ? (((cartAdds - cartCheckouts) / cartAdds) * 100).toFixed(1) : '0.0';
+
+  // ── Hourly visit distribution (for 24h) ──
+  const hourDist = [];
+  if (range === '24h') {
+    const rows = db.prepare('SELECT hour_key,visits FROM hourly_stats WHERE hour_key>=?').all(hourStart);
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(now.getTime() - (23 - i) * 3600000);
+      const key = d.toISOString().slice(0, 13);
+      const row = rows.find(r => r.hour_key === key);
+      hourDist.push({ hour: String(d.getUTCHours()).padStart(2, '0'), visits: row ? row.visits : 0 });
+    }
+  } else {
+    const rows = db.prepare("SELECT substr(visited_at,12,2) h,COUNT(*) n FROM visitor_log WHERE visited_at>=? GROUP BY h").all(startDate);
+    for (let i = 0; i < 24; i++) {
+      const row = rows.find(r => r.h === String(i).padStart(2, '0'));
+      hourDist.push({ hour: String(i).padStart(2, '0'), visits: row ? row.n : 0 });
+    }
+  }
+
+  // ── Top 10 products (with views, orders, revenue, conversion) ──
+  const topProducts = db.prepare(`
+    SELECT p.id,p.name_en,p.name_zh,p.slug,p.stock,
+      COALESCE(v.views,0) views,
+      COALESCE(s.qty,0) qty,
+      COALESCE(s.revenue,0) revenue
+    FROM products p
+    LEFT JOIN (SELECT product_id,SUM(views) views FROM product_daily_stats WHERE stat_date>=? GROUP BY product_id) v ON v.product_id=p.id
+    LEFT JOIN (SELECT oi.product_id,SUM(oi.qty) qty,SUM(oi.price_cents*oi.qty) revenue
+      FROM order_items oi JOIN orders o ON o.id=oi.order_id
+      WHERE o.status IN ('paid','processing','shipped','completed') AND o.created_at>=?
+      GROUP BY oi.product_id) s ON s.product_id=p.id
+    ORDER BY qty DESC,views DESC LIMIT 10`).all(catStart, startDate);
+
+  // ── Product views detail (which products users viewed) ──
+  const productViewDetail = db.prepare(`
+    SELECT p.id,p.name_en,p.name_zh,p.slug,SUM(d.views) views
+    FROM product_daily_stats d JOIN products p ON p.id=d.product_id
+    WHERE d.stat_date>=? GROUP BY p.id ORDER BY views DESC LIMIT 20`).all(catStart);
+
+  // ── User geography (country from IP) ──
+  const geoRows = db.prepare(`
+    SELECT country,COUNT(DISTINCT ip||':'||user_id) visitors,COUNT(*) hits
+    FROM visitor_log WHERE visited_at>=? AND country!=''
+    GROUP BY country ORDER BY visitors DESC LIMIT 12`).all(startDate);
+
+  // ── User devices ──
+  const deviceRows = db.prepare(`
+    SELECT device,COUNT(DISTINCT ip||':'||user_id) visitors,COUNT(*) hits
+    FROM visitor_log WHERE visited_at>=? AND device!=''
+    GROUP BY device ORDER BY visitors DESC LIMIT 10`).all(startDate);
+
+  // ── Low stock warnings ──
+  const lowStock = db.prepare("SELECT id,name_en,name_zh,slug,stock FROM products WHERE status='active' AND stock<=5 ORDER BY stock ASC LIMIT 15").all();
+
+  return {
+    labels, visits, orders, revenue, productViews, uv, gmv,
+    productViewRows: productViewDetail.slice(0, 8),
+    productViewDetail,
+    topProducts, range, hourDist, geoRows, deviceRows, lowStock,
+    kpi: {
+      uv: uv.reduce((a, b) => a + b, 0),
+      pv: visits.reduce((a, b) => a + b, 0),
+      gmv: Math.round(totalGmvCents / 100),
+      netSales: Math.round(netSalesCents / 100),
+      orders: totalOrders,
+      aov: Math.round(aov / 100),
+      conversionRate,
+      cartAbandonRate,
+      newUsers,
+      refundAmount: Math.round(refundRow.n / 100),
+      refundRate,
+      returnRate,
+      pendingShip,
+      pendingAfter,
+      lowStockCount: lowStock.length
+    },
+    totals: {
+      visits: visits.reduce((a, b) => a + b, 0),
+      productViews: productViews.reduce((a, b) => a + b, 0),
+      orders: totalOrders,
+      revenue: revenue.reduce((a, b) => a + b, 0),
+      uv: uv.reduce((a, b) => a + b, 0),
+      gmv: Math.round(totalGmvCents / 100)
+    }
+  };
+}
+
+router.get('/', asyncRoute(async (req, res) => {
+  const status = await systemStatus();
+  const counts = {
+    orders: db.prepare("SELECT COUNT(*) n FROM orders WHERE status IN ('pending','paid','processing')").get().n,
+    products: db.prepare("SELECT COUNT(*) n FROM products WHERE status='active'").get().n,
+    users: db.prepare('SELECT COUNT(*) n FROM users').get().n,
+    returns: db.prepare("SELECT COUNT(*) n FROM returns WHERE status='pending'").get().n,
+    revenue: db.prepare("SELECT COALESCE(SUM(total_cents),0) n FROM orders WHERE status IN ('paid','processing','shipped','completed')").get().n
+  };
+  const recentOrders = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 6').all();
+  const recentLogs = db.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT 8').all();
+  res.render('admin/dashboard', { pageTitle: 'Dashboard', status, counts, recentOrders, recentLogs, analytics: analytics('day'), statusLabel });
+}));
+
+router.get('/products', (req, res) => {
+  const products = db.prepare(`SELECT p.*,c.name_en category_en,c.name_zh category_zh FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC`).all();
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order').all();
+  res.render('admin/products', { pageTitle: 'Products', products, categories, statusLabel });
+});
+router.get('/product/new', (req, res) => {
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order').all();
+  res.render('admin/product-form', { pageTitle: 'New product', product: null, categories });
+});
+router.post('/product', upload.array('images', 10), asyncRoute(async (req, res) => {
+  await fillTranslations(req.body);
+  let slug = String(req.body.slug || req.body.name_en || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!slug) slug = 'product-' + Date.now();
+  // Deduplicate slug
+  const slugExists = db.prepare('SELECT id FROM products WHERE slug=?').get(slug);
+  if (slugExists) slug = slug + '-' + Date.now().toString(36);
+  const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
+  const existingImages = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
+  const now = utcNow();
+  try {
+    db.prepare(`INSERT INTO products (slug,sku,name_en,name_zh,desc_en,desc_zh,price_cents,compare_at_cents,stock,category_id,images_json,status,flash_active,flash_price_cents,flash_start,flash_end,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(slug, String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
+        String(req.body.desc_en || ''), String(req.body.desc_zh || ''), Math.round(Number(req.body.price) * 100) || 0,
+        Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Number(req.body.category_id) || null,
+        JSON.stringify([...images, ...existingImages]), req.body.status || 'active', req.body.flash_active ? 1 : 0,
+        Math.round(Number(req.body.flash_price) * 100) || 0, toUtcIso(req.body.flash_start), toUtcIso(req.body.flash_end), now, now);
+    adminLog(req, 'product', 'Product created', { slug });
+    setFlash(res, 'success', 'Product created');
+    res.redirect('/admin/products');
+  } catch (err) {
+    log('error', 'product', 'Product creation failed: ' + err.message, { slug, stack: err.stack?.slice(0, 500) }, clientIp(req), 'admin', req.admin.id);
+    setFlash(res, 'error', 'Product creation failed: ' + err.message);
+    res.redirect('/admin/product/new');
+  }
+}));
+router.get('/product/:id/edit', (req, res) => {
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(Number(req.params.id));
+  if (!product) return res.status(404).send('Not found');
+  const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order').all();
+  res.render('admin/product-form', { pageTitle: 'Edit product', product, categories, images: parseJson(product.images_json, []) });
+});
+router.post('/product/:id', upload.array('images', 10), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(id);
+  if (!product) return res.status(404).send('Not found');
+  const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
+  const existing = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
+  await fillTranslations(req.body);
+  db.prepare(`UPDATE products SET sku=?,name_en=?,name_zh=?,desc_en=?,desc_zh=?,price_cents=?,compare_at_cents=?,stock=?,category_id=?,images_json=?,status=?,flash_active=?,flash_price_cents=?,flash_start=?,flash_end=?,updated_at=? WHERE id=?`)
+    .run(String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
+      String(req.body.desc_en || ''), String(req.body.desc_zh || ''), Math.round(Number(req.body.price) * 100) || 0,
+      Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Number(req.body.category_id) || null,
+      JSON.stringify([...existing, ...images]), req.body.status || 'active', req.body.flash_active ? 1 : 0,
+      Math.round(Number(req.body.flash_price) * 100) || 0, toUtcIso(req.body.flash_start), toUtcIso(req.body.flash_end), utcNow(), id);
+  adminLog(req, 'product', 'Product updated', { id });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/products');
+}));
+router.post('/product/:id/toggle', (req, res) => {
+  const p = db.prepare('SELECT id,status FROM products WHERE id=?').get(Number(req.params.id));
+  if (p) db.prepare('UPDATE products SET status=?,updated_at=? WHERE id=?').run(p.status === 'active' ? 'inactive' : 'active', utcNow(), p.id);
+  adminLog(req, 'product', 'Product visibility toggled', { id: p?.id });
+  res.redirect('/admin/products');
+});
+router.post('/product/:id/flash', (req, res) => {
+  const p = db.prepare('SELECT id,flash_active FROM products WHERE id=?').get(Number(req.params.id));
+  if (p) db.prepare('UPDATE products SET flash_active=?,updated_at=? WHERE id=?').run(p.flash_active ? 0 : 1, utcNow(), p.id);
+  adminLog(req, 'product', 'Flash sale toggled', { id: p?.id });
+  res.redirect('/admin/products');
+});
+router.post('/product/:id/stock', (req, res) => {
+  const id = Number(req.params.id);
+  const stock = Math.max(0, Number(req.body.stock) || 0);
+  db.prepare('UPDATE products SET stock=?,updated_at=? WHERE id=?').run(stock, utcNow(), id);
+  adminLog(req, 'inventory', 'Stock adjusted', { id, stock });
+  setFlash(res, 'success', 'Stock updated');
+  res.redirect('/admin/products');
+});
+router.post('/product/:id/delete', (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare('DELETE FROM products WHERE id=?').run(id);
+  adminLog(req, 'product', 'Product deleted', { id });
+  setFlash(res, 'success', 'Deleted');
+  res.redirect('/admin/products');
+});
+
+router.post('/api/translate', asyncRoute(async (req, res) => {
+  const text = String(req.body.text || '').slice(0, 1000);
+  const from = req.body.from === 'zh' ? 'zh' : 'en';
+  const to = req.body.to === 'en' ? 'en' : 'zh';
+  res.json({ text: await translateText(text, from, to) });
+}));
+
+router.get('/product/:id/images', (req, res) => {
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(Number(req.params.id));
+  if (!product) return res.status(404).send('Not found');
+  res.render('admin/product-images', {
+    pageTitle: 'Product images', product,
+    images: parseJson(product.images_json, []).map(src => ({ src, exists: fs.existsSync(path.join(__dirname, '..', '..', 'public', src)) }))
+  });
+});
+router.post('/product/:id/images/delete', (req, res) => {
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(Number(req.params.id));
+  if (!product) return res.status(404).send('Not found');
+  const src = path.basename(String(req.body.image || ''));
+  const images = parseJson(product.images_json, []).filter(i => path.basename(i) !== src);
+  db.prepare('UPDATE products SET images_json=?,updated_at=? WHERE id=?').run(JSON.stringify(images), utcNow(), product.id);
+  const full = path.join(UPLOAD_DIR, src);
+  if (src && !src.startsWith('demo-') && fs.existsSync(full)) {
+    const stillUsed = db.prepare('SELECT COUNT(*) n FROM products WHERE images_json LIKE ?').get('%' + src + '%').n;
+    if (!stillUsed) fs.unlinkSync(full);
+  }
+  adminLog(req, 'product', 'Product image removed', { id: product.id, image: src });
+  setFlash(res, 'success', 'Image removed');
+  res.redirect('/admin/product/' + product.id + '/images');
+});
+
+router.get('/categories', (req, res) => {
+  const categories = db.prepare(`SELECT c.*,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id) product_count FROM categories c ORDER BY c.sort_order`).all();
+  res.render('admin/categories', { pageTitle: 'Categories', categories });
+});
+router.post('/category', (req, res) => {
+  const slug = String(req.body.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'cat-' + Date.now();
+  db.prepare('INSERT INTO categories (slug,name_en,name_zh,description_en,description_zh,sort_order) VALUES (?,?,?,?,?,?)')
+    .run(slug, String(req.body.name_en || ''), String(req.body.name_zh || ''),
+      String(req.body.description_en || ''), String(req.body.description_zh || ''), Number(req.body.sort_order) || 0);
+  adminLog(req, 'product', 'Category created', { slug });
+  res.redirect('/admin/categories');
+});
+router.post('/category/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const slug = String(req.body.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  db.prepare(`UPDATE categories SET slug=COALESCE(NULLIF(?,'') ,slug),name_en=?,name_zh=?,description_en=?,description_zh=?,sort_order=?,active=? WHERE id=?`)
+    .run(slug, String(req.body.name_en || ''), String(req.body.name_zh || ''),
+      String(req.body.description_en || ''), String(req.body.description_zh || ''),
+      Number(req.body.sort_order) || 0, req.body.active ? 1 : 0, id);
+  adminLog(req, 'product', 'Category updated', { id });
+  res.redirect('/admin/categories');
+});
+router.post('/category/:id/delete', (req, res) => {
+  db.prepare('DELETE FROM categories WHERE id=?').run(Number(req.params.id));
+  res.redirect('/admin/categories');
+});
+
+router.get('/orders', (req, res) => {
+  const filter = String(req.query.status || '');
+  const rows = filter === 'open'
+    ? db.prepare("SELECT * FROM orders WHERE status IN ('pending','paid','processing') ORDER BY id DESC").all()
+    : filter
+      ? db.prepare('SELECT * FROM orders WHERE status=? ORDER BY id DESC').all(filter)
+      : db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 300').all();
+  res.render('admin/orders', { pageTitle: 'Orders', orders: rows, filter, statusLabel });
+});
+router.get('/order/:id', (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
+  if (!order) return res.status(404).send('Not found');
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
+  const payments = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC').all(order.id);
+  const refunds = db.prepare('SELECT * FROM refunds WHERE order_id=? ORDER BY id DESC').all(order.id);
+  const returns = db.prepare('SELECT * FROM returns WHERE order_id=? ORDER BY id DESC').all(order.id);
+  const events = db.prepare('SELECT * FROM tracking_events WHERE order_id=? ORDER BY event_time DESC').all(order.id);
+  res.render('admin/order', { pageTitle: 'Order ' + order.order_no, order, items, payments, refunds, returns, events, carriers: CARRIERS, statusLabel });
+});
+router.post('/order/:id/status', asyncRoute(async (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
+  if (!order) return res.status(404).send('Not found');
+  const status = String(req.body.status || '');
+  const allowed = ['paid', 'processing', 'shipped', 'completed', 'cancelled', 'refunded'];
+  if (!allowed.includes(status)) return res.status(400).send('Invalid status');
+  const trackingNo = String(req.body.tracking_no || '').trim().slice(0, 100);
+  const carrier = String(req.body.carrier || '').trim().slice(0, 60);
+  if (status === 'shipped' && !trackingNo) { setFlash(res, 'error', 'Tracking number is required when shipping'); return res.redirect('/admin/order/' + order.id); }
+  if (status === 'shipped') {
+    db.prepare("UPDATE orders SET status=?,tracking_no=?,carrier=?,shipped_at=COALESCE(shipped_at,?) WHERE id=?")
+      .run(status, trackingNo, carrier, utcNow(), order.id);
+    addTrackingEvent(order.id, { status: 'shipped', description: 'Order handed to carrier', location: '', event_time: utcNow(), source: 'admin' });
+  } else {
+    if (status === 'cancelled' && order.status === 'paid') {
+      setFlash(res, 'error', 'Refund this paid order before cancelling it'); return res.redirect('/admin/order/' + order.id);
+    }
+    db.prepare(`UPDATE orders SET status=?,completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END,
+      cancelled_at=CASE WHEN ?='cancelled' THEN ? ELSE cancelled_at END WHERE id=?`)
+      .run(status, status, utcNow(), status, utcNow(), order.id);
+  }
+  adminLog(req, 'order', 'Order status changed', { order_no: order.order_no, status, tracking_no: trackingNo });
+  setFlash(res, 'success', 'Order updated');
+  res.redirect('/admin/order/' + order.id);
+}));
+router.post('/order/:id/tracking-event', (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
+  if (!order) return res.status(404).send('Not found');
+  addTrackingEvent(order.id, {
+    status: String(req.body.status || '').slice(0, 40),
+    description: String(req.body.description || '').slice(0, 300),
+    location: String(req.body.location || '').slice(0, 100),
+    event_time: req.body.event_time || utcNow(), source: 'admin'
+  });
+  adminLog(req, 'shipping', 'Tracking event added', { order_id: order.id });
+  res.redirect('/admin/order/' + order.id);
+});
+router.post('/order/:id/refund', asyncRoute(async (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
+  const payment = db.prepare("SELECT * FROM payments WHERE order_id=? AND status='paid' ORDER BY id DESC LIMIT 1").get(order?.id);
+  if (!order || !payment) { setFlash(res, 'error', 'No paid payment found'); return res.redirect('/admin/orders'); }
+  const max = db.prepare('SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN (?,?)').get(payment.id, 'paid', 'refunded').n;
+  const amount = Math.min(payment.amount_cents - max, Math.round(Number(req.body.amount) * 100) || payment.amount_cents - max);
+  if (amount <= 0) { setFlash(res, 'error', 'Nothing left to refund'); return res.redirect('/admin/order/' + order.id); }
+  const reason = String(req.body.reason || '').slice(0, 500);
+  const info = db.prepare('INSERT INTO refunds (payment_id,order_id,amount_cents,reason,status,created_at) VALUES (?,?,?,?,\'processing\',?)')
+    .run(payment.id, order.id, amount, reason, utcNow());
+  const refundId = Number(info.lastInsertRowid);
+  try {
+    const ref = await refundPayment(payment, amount, reason);
+    db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, refundId);
+    db.prepare("UPDATE orders SET status='refunded' WHERE id=? AND status IN ('paid','processing','shipped','completed')").run(order.id);
+    setFlash(res, 'success', 'Refund completed: ' + ref);
+  } catch (err) {
+    db.prepare("UPDATE refunds SET status='failed',reason=? WHERE id=?").run(reason + ' | ' + err.message, refundId);
+    log('error', 'refund', 'Refund failed: ' + err.message, { order_id: order.id }, clientIp(req), 'admin', req.admin.id);
+    setFlash(res, 'error', 'Refund failed: ' + err.message);
+  }
+  res.redirect('/admin/order/' + order.id);
+}));
+
+router.get('/returns', (req, res) => {
+  const filter = String(req.query.status || '');
+  const rows = filter
+    ? db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.status=? ORDER BY r.id DESC').all(filter)
+    : db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id ORDER BY r.id DESC').all();
+  res.render('admin/returns', { pageTitle: 'Returns', returns: rows, statusLabel, filter });
+});
+router.get('/return/:id', (req, res) => {
+  const r = db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.id=?').get(Number(req.params.id));
+  if (!r) return res.status(404).send('Not found');
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(r.order_id);
+  const payment = db.prepare("SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1").get(r.order_id);
+  const refunds = db.prepare('SELECT * FROM refunds WHERE order_id=? ORDER BY id DESC').all(r.order_id);
+  res.render('admin/return', { pageTitle: 'Return ' + r.rma_no, r, items: parseJson(r.items_json, []), order, payment, refunds, statusLabel });
+});
+router.post('/return/:id/status', (req, res) => {
+  const id = Number(req.params.id);
+  const status = String(req.body.status || '');
+  const allowed = ['pending', 'approved', 'rejected', 'shipped', 'received', 'refunded', 'closed'];
+  if (!allowed.includes(status)) return res.status(400).send('Invalid status');
+  db.prepare('UPDATE returns SET status=?,admin_note=?,updated_at=? WHERE id=?')
+    .run(status, String(req.body.admin_note || '').slice(0, 1000), utcNow(), id);
+  adminLog(req, 'return', 'Return status changed', { id, status });
+  setFlash(res, 'success', 'Return updated');
+  res.redirect('/admin/return/' + id);
+});
+router.post('/return/:id/refund', asyncRoute(async (req, res) => {
+  const r = db.prepare('SELECT * FROM returns WHERE id=?').get(Number(req.params.id));
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(r?.order_id);
+  const payment = db.prepare("SELECT * FROM payments WHERE order_id=? AND status='paid' ORDER BY id DESC LIMIT 1").get(r?.order_id);
+  if (!r || !order || !payment) { setFlash(res, 'error', 'Payment not found'); return res.redirect('/admin/returns'); }
+  const items = parseJson(r.items_json, []);
+  const refundCents = items.reduce((a, it) => {
+    const row = db.prepare('SELECT price_cents FROM order_items WHERE id=?').get(it.id);
+    return a + (row?.price_cents || 0) * (it.qty || 1);
+  }, 0);
+  const already = db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN ('paid','refunded')").get(payment.id).n;
+  const amount = Math.min(refundCents, payment.amount_cents - already);
+  if (amount <= 0) { setFlash(res, 'error', 'Nothing left to refund'); return res.redirect('/admin/return/' + r.id); }
+  const info = db.prepare("INSERT INTO refunds (payment_id,order_id,amount_cents,reason,status,created_at) VALUES (?,?,?,?,'processing',?)")
+    .run(payment.id, order.id, amount, 'Return ' + r.rma_no, utcNow());
+  try {
+    const ref = await refundPayment(payment, amount, 'Return ' + r.rma_no);
+    db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, Number(info.lastInsertRowid));
+    db.prepare("UPDATE returns SET status='refunded',updated_at=? WHERE id=?").run(utcNow(), r.id);
+    db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(order.id);
+    for (const it of items) db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(it.qty || 1, it.product_id);
+    adminLog(req, 'refund', 'Return refunded', { rma: r.rma_no, amount_cents: amount });
+    setFlash(res, 'success', 'Refund completed');
+  } catch (err) {
+    db.prepare("UPDATE refunds SET status='failed',reason=? WHERE id=?").run(err.message, Number(info.lastInsertRowid));
+    setFlash(res, 'error', 'Refund failed: ' + err.message);
+  }
+  res.redirect('/admin/return/' + r.id);
+}));
+
+router.get('/users', (req, res) => {
+  const users = db.prepare('SELECT * FROM users ORDER BY id DESC').all();
+  res.render('admin/users', { pageTitle: 'Customers', users });
+});
+router.get('/user/:id', (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.params.id));
+  if (!user) return res.status(404).send('Not found');
+  const orders = db.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC').all(user.id);
+  const returns = db.prepare('SELECT * FROM returns WHERE user_id=? ORDER BY id DESC').all(user.id);
+  res.render('admin/user', { pageTitle: 'Customer ' + user.email, user, orders, returns });
+});
+router.post('/user/:id/status', (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare('UPDATE users SET status=? WHERE id=?').run(req.body.status === 'active' ? 'active' : 'disabled', id);
+  adminLog(req, 'user', 'Customer status changed', { id, status: req.body.status });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/user/' + id);
+});
+router.post('/user/:id/delete', (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare('DELETE FROM users WHERE id=?').run(id);
+  db.prepare("DELETE FROM sessions WHERE kind='user' AND ref_id=?").run(id);
+  adminLog(req, 'user', 'Customer deleted', { id });
+  setFlash(res, 'success', 'Deleted');
+  res.redirect('/admin/users');
+});
+router.post('/api/user-password', (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.body.id));
+  if (!user) return res.status(404).json({ error: 'Not found' });
+  const password = decryptText(user.password_enc);
+  adminLog(req, 'security', 'Customer password revealed', { user_id: user.id, email: user.email });
+  res.json({ password: password || '(unavailable)' });
+});
+
+router.get('/support', (req, res) => {
+  const tickets = db.prepare('SELECT t.*,u.name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.id DESC').all();
+  res.render('admin/support', { pageTitle: 'Support tickets', tickets });
+});
+router.post('/support/:id/status', (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare('UPDATE support_tickets SET status=?,admin_note=? WHERE id=?')
+    .run(String(req.body.status || 'open') === 'closed' ? 'closed' : 'open', String(req.body.admin_note || '').slice(0, 1000), id);
+  adminLog(req, 'support', 'Support ticket updated', { id });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/support');
+});
+
+router.get('/admins', (req, res) => {
+  res.render('admin/admins', { pageTitle: 'Admin accounts', admins: db.prepare('SELECT * FROM admins ORDER BY id').all() });
+});
+router.post('/admins', (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!username || password.length < 8) { setFlash(res, 'error', 'Username required and password must be 8+ characters'); return res.redirect('/admin/admins'); }
+  if (db.prepare('SELECT id FROM admins WHERE username=?').get(username)) { setFlash(res, 'error', 'Username exists'); return res.redirect('/admin/admins'); }
+  const selected = Array.isArray(req.body.permissions) ? req.body.permissions : req.body.permissions ? [req.body.permissions] : [];
+  const role = req.body.role === 'superadmin' && req.admin.role === 'superadmin' ? 'superadmin' : 'admin';
+  db.prepare('INSERT INTO admins (username,password_hash,display_name,role,permissions_json,created_at) VALUES (?,?,?,?,?,?)')
+    .run(username, hashPassword(password), String(req.body.display_name || username), role, JSON.stringify(selected), utcNow());
+  adminLog(req, 'security', 'Admin account created', { username, role, permissions: selected });
+  setFlash(res, 'success', 'Created');
+  res.redirect('/admin/admins');
+});
+router.post('/admins/:id/toggle', (req, res) => {
+  const id = Number(req.params.id);
+  const a = db.prepare('SELECT * FROM admins WHERE id=?').get(id);
+  if (a && a.id === req.admin.id && a.active) { setFlash(res, 'error', 'You cannot disable your own account'); return res.redirect('/admin/admins'); }
+  if (a) db.prepare('UPDATE admins SET active=? WHERE id=?').run(a.active ? 0 : 1, id);
+  adminLog(req, 'security', 'Admin account toggled', { id });
+  res.redirect('/admin/admins');
+});
+router.post('/admins/:id/password', (req, res) => {
+  const password = String(req.body.password || '');
+  if (password.length < 8) { setFlash(res, 'error', 'Password must be 8+ characters'); return res.redirect('/admin/admins'); }
+  db.prepare('UPDATE admins SET password_hash=? WHERE id=?').run(hashPassword(password), Number(req.params.id));
+  adminLog(req, 'security', 'Admin password changed', { id: Number(req.params.id) });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/admins');
+});
+router.post('/admins/:id/permissions', (req, res) => {
+  const id = Number(req.params.id);
+  const target = db.prepare('SELECT * FROM admins WHERE id=?').get(id);
+  if (!target) return res.status(404).send('Not found');
+  if (target.role === 'superadmin' && req.admin.role !== 'superadmin') {
+    setFlash(res, 'error', 'Only a superadmin can edit superadmin permissions'); return res.redirect('/admin/admins');
+  }
+  const selected = Array.isArray(req.body.permissions) ? req.body.permissions : req.body.permissions ? [req.body.permissions] : [];
+  db.prepare('UPDATE admins SET permissions_json=? WHERE id=?').run(JSON.stringify(selected), id);
+  adminLog(req, 'security', 'Admin permissions updated', { id, permissions: selected });
+  setFlash(res, 'success', 'Permissions saved');
+  res.redirect('/admin/admins');
+});
+router.post('/admins/:id/delete', (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.admin.id) { setFlash(res, 'error', 'You cannot delete your own account'); return res.redirect('/admin/admins'); }
+  db.prepare('DELETE FROM admins WHERE id=?').run(id);
+  db.prepare("DELETE FROM sessions WHERE kind='admin' AND ref_id=?").run(id);
+  adminLog(req, 'security', 'Admin account deleted', { id });
+  res.redirect('/admin/admins');
+});
+
+router.get('/announcements', (req, res) => {
+  res.render('admin/announcements', { pageTitle: 'Announcements', items: db.prepare('SELECT * FROM announcements ORDER BY id DESC').all() });
+});
+
+router.post('/announcements', (req, res) => {
+  db.prepare(`INSERT INTO announcements (title_en,title_zh,body_en,body_zh,active,start_at,end_at,created_at) VALUES (?,?,?,?,?,?,?,?)`)
+    .run(String(req.body.title_en || ''), String(req.body.title_zh || ''), String(req.body.body_en || ''), String(req.body.body_zh || ''),
+      req.body.active ? 1 : 0, toUtcIso(req.body.start_at), toUtcIso(req.body.end_at), utcNow());
+  adminLog(req, 'content', 'Announcement created', {});
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/announcements');
+});
+router.post('/announcements/:id', (req, res) => {
+  db.prepare(`UPDATE announcements SET title_en=?,title_zh=?,body_en=?,body_zh=?,active=?,start_at=?,end_at=? WHERE id=?`)
+    .run(String(req.body.title_en || ''), String(req.body.title_zh || ''), String(req.body.body_en || ''), String(req.body.body_zh || ''),
+      req.body.active ? 1 : 0, toUtcIso(req.body.start_at), toUtcIso(req.body.end_at), Number(req.params.id));
+  adminLog(req, 'content', 'Announcement updated', { id: Number(req.params.id) });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/announcements');
+});
+router.post('/announcements/:id/delete', (req, res) => {
+  db.prepare('DELETE FROM announcements WHERE id=?').run(Number(req.params.id));
+  res.redirect('/admin/announcements');
+});
+
+router.get('/reviews', (req, res) => {
+  res.render('admin/reviews', { pageTitle: 'Reviews', reviews: db.prepare('SELECT r.*,p.name_en AS product_name,p.name_zh AS product_name_zh,p.slug AS product_slug,u.name AS user_name,u.email AS user_email FROM reviews r LEFT JOIN products p ON p.id=r.product_id LEFT JOIN users u ON u.id=r.user_id ORDER BY r.id DESC').all() });
+});
+router.post('/reviews/:id/toggle', (req, res) => {
+  const r = db.prepare('SELECT * FROM reviews WHERE id=?').get(Number(req.params.id));
+  if (r) db.prepare('UPDATE reviews SET status=? WHERE id=?').run(r.status === 'visible' ? 'hidden' : 'visible', r.id);
+  res.redirect('/admin/reviews');
+});
+router.post('/reviews/:id/delete', (req, res) => {
+  db.prepare('DELETE FROM reviews WHERE id=?').run(Number(req.params.id));
+  adminLog(req, 'review', 'Review deleted', { id: Number(req.params.id) });
+  res.redirect('/admin/reviews');
+});
+
+router.get('/logs', (req, res) => {
+  const level = String(req.query.level || '');
+  const category = String(req.query.category || '');
+  const conditions = [], params = [];
+  if (level) { conditions.push('level=?'); params.push(level); }
+  if (category) { conditions.push('category=?'); params.push(category); }
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const logs = db.prepare(`SELECT * FROM logs ${where} ORDER BY id DESC LIMIT 300`).all(...params);
+  const categories = db.prepare('SELECT DISTINCT category FROM logs ORDER BY category').all().map(r => r.category);
+  res.render('admin/logs', { pageTitle: 'Logs', logs, categories, level, category });
+});
+router.post('/logs/clear', (req, res) => {
+  const mode = String(req.body.mode || 'older');
+  const days = Math.max(1, Math.min(3650, Number(req.body.days) || 30));
+  const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+  let condition = '', params = [];
+  if (mode === 'all') { condition = ''; }
+  else if (mode === 'info') { condition = "WHERE level='info'"; }
+  else { condition = 'WHERE created_at<?'; params = [cutoff]; }
+  const result = db.prepare(`DELETE FROM logs ${condition}`).run(...params);
+  adminLog(req, 'logs', 'Logs cleared', { mode, days, removed: result.changes });
+  setFlash(res, 'success', `${result.changes} log entries removed`);
+  res.redirect('/admin/logs');
+});
+
+router.get('/analytics', (req, res) => {
+  const range = Object.keys(ANALYTICS_RANGES).includes(req.query.range) ? req.query.range : '7d';
+  const widgets = getSetting('analytics_widgets').split(',').filter(Boolean);
+  res.render('admin/analytics', { pageTitle: 'Analytics', data: analytics(range), range, widgets });
+});
+router.post('/analytics/widgets', (req, res) => {
+  const selected = ['visits', 'productviews', 'orders', 'revenue', 'topproducts', 'productviews_detail', 'geo', 'devices', 'hourdist', 'lowstock'].filter(k => req.body[k]);
+  setSetting('analytics_widgets', selected.join(','));
+  adminLog(req, 'settings', 'Analytics widgets updated', { selected });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/analytics');
+});
+
+router.get('/settings', (req, res) => {
+  res.render('admin/settings', { pageTitle: 'Settings', settings: getAllSettings() });
+});
+router.post('/settings', (req, res) => {
+  const keys = ['site_name_en','site_name_zh','site_tagline_en','site_tagline_zh','site_base_url','currency','inactivity_period',
+    'admin_email_en','admin_email_zh','shipping_flat_cents','free_shipping_threshold_cents','payment_provider','stripe_mode',
+    'stripe_secret_key','stripe_webhook_secret','paypal_mode','paypal_client_id','paypal_client_secret',
+    'worldfirst_payment_url','worldfirst_secret_key','waffopancake_payment_url','waffopancake_token',
+    'google_client_id','google_client_secret',
+    'tracking_provider','tracking_api_key','anti_bot_enabled','anti_bot_rpm',
+    'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled'];
+  for (const key of keys) {
+    if (req.body[key] === undefined) continue;
+    const value = Array.isArray(req.body[key]) ? req.body[key][req.body[key].length - 1] : req.body[key];
+    setSetting(key, String(value).trim());
+  }
+  const period = getSetting('inactivity_period');
+  const periodText = { '6m': ['6 months','6 个月'], '1y': ['1 year','1 年'], '2y': ['2 years','2 年'], '3y': ['3 years','3 年'] }[period] || ['1 year','1 年'];
+  setSetting('login_notice_en', `Accounts inactive for ${periodText[0]} are deleted automatically.`);
+  setSetting('login_notice_zh', `连续 ${periodText[1]} 未登录的账号将被自动删除。`);
+  adminLog(req, 'settings', 'Settings updated', { keys: keys.length });
+  setFlash(res, 'success', 'Saved');
+  res.redirect('/admin/settings');
+});
+
+router.get('/system', asyncRoute(async (req, res) => {
+  const status = await systemStatus();
+  const backups = fs.readdirSync(BACKUP_DIR)
+    .filter(n => fs.statSync(path.join(BACKUP_DIR, n)).isDirectory())
+    .sort().reverse()
+    .map(name => ({ name, size: dirSize(path.join(BACKUP_DIR, name)) }));
+  res.render('admin/system', { pageTitle: 'System', status, backups, backupSize: dirSize(path.join(__dirname, '..', '..')) });
+}));
+function dirSize(dir) {
+  let total = 0;
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name);
+      if (entry.isDirectory()) total += dirSize(p);
+      else total += fs.statSync(p).size;
+    }
+  } catch {}
+  return total;
+}
+router.post('/backup', asyncRoute(async (req, res) => {
+  const target = path.join(BACKUP_DIR, new Date().toISOString().replace(/[:.]/g, '-'));
+  const dbPath = path.join(DATA_DIR, 'shop.db');
+  const estimated = dirSize(dbPath) + dirSize(UPLOAD_DIR) + dirSize(BACKUP_DIR);
+  let free = Infinity;
+  try { const st = fs.statfsSync(BACKUP_DIR); free = st.bavail * st.bsize; } catch {}
+  if (free < estimated * 1.2 + 100 * 1024 * 1024) {
+    const message = `Not enough storage to back up. Required about ${(estimated / 1024 ** 3).toFixed(2)} GB (+20% margin), available ${(free / 1024 ** 3).toFixed(2)} GB. Delete old backups in System → Backups or expand the disk, then retry. No backup was created.`;
+    log('warn', 'backup', message, { estimated, free }, clientIp(req), 'admin', req.admin.id);
+    return res.status(400).json({ error: message });
+  }
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    db.exec(`VACUUM INTO '${path.join(target, 'shop.db').replaceAll("'", "''")}'`);
+    fs.cpSync(UPLOAD_DIR, path.join(target, 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify({ created_at: utcNow(), files: dirSize(target), version: '1.0.0' }, null, 2));
+    adminLog(req, 'backup', 'Backup created', { folder: path.basename(target) });
+    res.json({ ok: true, folder: path.basename(target), message: 'Backup created in data/backups/' + path.basename(target) });
+  } catch (err) {
+    log('error', 'backup', 'Backup failed: ' + err.message, {}, clientIp(req), 'admin', req.admin.id);
+    res.status(500).json({ error: 'Backup failed: ' + err.message });
+  }
+}));
+router.get('/backup/download/:name', (req, res) => {
+  const name = path.basename(String(req.params.name));
+  const file = path.join(BACKUP_DIR, name, 'shop.db');
+  if (!fs.existsSync(file)) return res.status(404).send('Not found');
+  res.download(file, `${name}-shop.db`);
+});
+router.post('/backup/delete/:name', (req, res) => {
+  const name = path.basename(String(req.params.name));
+  const target = path.join(BACKUP_DIR, name);
+  if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
+  adminLog(req, 'backup', 'Backup deleted', { folder: name });
+  res.redirect('/admin/system');
+});
+
+module.exports = router;

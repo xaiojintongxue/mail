@@ -1,0 +1,26 @@
+<%- include('../partials/admin-head') %>
+<a class="back-link" href="/admin/returns">← Returns</a>
+<div class="order-title"><div><h1><%= r.rma_no %></h1><p class="muted">Order <a href="/admin/order/<%= r.order_id %>"><%= r.order_no %></a> · <%= r.created_at %></p></div><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></div>
+<div class="admin-grid two">
+  <section class="admin-panel"><div class="panel-head"><h2>Request details</h2></div>
+    <div class="meta-list"><div><span>Reason</span><strong><%= r.reason %></strong></div><div><span>Resolution</span><strong><%= r.resolution %></strong></div><% if (r.carrier) { %><div><span>Return carrier</span><strong><%= r.carrier %></strong></div><% } %><% if (r.tracking_no) { %><div><span>Return tracking</span><strong><%= r.tracking_no %></strong></div><% } %></div>
+    <div class="line-items"><% items.forEach(i => { %><div class="line-item"><div class="line-info"><strong><%= i.name_en %></strong><small class="muted">× <%= i.qty %></small></div></div><% }) %></div>
+  </section>
+  <section class="admin-panel"><div class="panel-head"><h2>Process return</h2></div>
+    <form method="post" action="/admin/return/<%= r.id %>/status" class="stack-form admin-form">
+      <label>Status<select name="status"><% ['pending','approved','rejected','shipped','received','refunded','closed'].forEach(s => { %><option value="<%= s %>" <%= r.status === s ? 'selected' : '' %>><%= statusLabel(s, lang) %></option><% }) %></select></label>
+      <label>Admin note / return instructions<textarea name="admin_note" rows="4"><%= r.admin_note %></textarea></label>
+      <button class="btn btn-primary">Save status</button>
+    </form>
+    <% if (payment) { %>
+      <form method="post" action="/admin/return/<%= r.id %>/refund" class="refund-form" onsubmit="return confirm('Refund through <%= payment.provider %>? Stock will be restored.')">
+        <button class="btn btn-ghost">Refund via provider & restore stock</button>
+      </form>
+    <% } else { %><p class="text-danger">No paid payment found for this order.</p><% } %>
+  </section>
+</div>
+<section class="admin-panel"><div class="panel-head"><h2>Refund history</h2></div>
+  <% refunds.forEach(f => { %><div class="retention-note"><%= money(f.amount_cents) %> · <%= f.status %> · <%= f.provider_ref %> · <%= f.created_at.slice(0,16).replace('T',' ') %></div><% }) %>
+  <% if (!refunds.length) { %><p class="muted">No refunds recorded.</p><% } %>
+</section>
+<%- include('../partials/admin-foot') %>

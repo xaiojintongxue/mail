@@ -1,0 +1,11 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Return requests</h2><span class="muted">Review, approve and refund</span></div>
+<section class="admin-panel"><div class="table-wrap"><table><thead><tr><th>RMA</th><th>Order</th><th>Reason</th><th>Items</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
+<% returns.forEach(r => { %><tr>
+  <td><strong><%= r.rma_no %></strong></td><td><a href="/admin/order/<%= r.order_id %>"><%= r.order_no %></a></td>
+  <td><%= r.reason.slice(0, 80) %></td><td><%= JSON.parse(r.items_json).length %></td>
+  <td><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></td><td><%= r.created_at.slice(0,10) %></td>
+  <td><a class="btn-tiny" href="/admin/return/<%= r.id %>">Open</a></td>
+</tr><% }) %>
+</tbody></table></div></section>
+<%- include('../partials/admin-foot') %>

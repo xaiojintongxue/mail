@@ -1,0 +1,33 @@
+<%- include('../partials/admin-head') %>
+<a class="back-link" href="/admin/users">← Customers</a>
+<div class="order-title"><div><h1><%= user.email %></h1><p class="muted">Customer #<%= user.id %> · joined <%= user.created_at.slice(0,10) %></p></div><span class="badge badge-<%= user.status %>"><%= user.status %></span></div>
+<div class="admin-grid two">
+  <section class="admin-panel"><div class="panel-head"><h2>Account details</h2></div>
+    <div class="meta-list">
+      <div><span>Name</span><strong><%= user.name %></strong></div>
+      <div><span>Phone</span><strong><%= user.phone || '-' %></strong></div>
+      <div><span>Registered</span><strong><%= user.created_at %></strong></div>
+      <div><span>Signup IP</span><strong><%= user.signup_ip || '-' %></strong></div>
+      <div><span>Signup country / region</span><strong><%= user.signup_country || '-' %></strong></div>
+      <div><span>Signup device</span><strong><%= user.signup_device || '-' %></strong></div>
+      <div><span>Last IP</span><strong><%= user.last_ip || '-' %></strong></div>
+      <div><span>Last country / region</span><strong><%= user.country || '-' %></strong></div>
+      <div><span>Last device</span><strong><%= user.device_info || '-' %></strong></div>
+      <div><span>Last login</span><strong><%= user.last_login_at || '-' %></strong></div>
+      <div><span>Password</span><strong id="userPassword">••••••••</strong> <button class="btn-tiny" id="revealPassword" data-id="<%= user.id %>">Reveal</button></div>
+    </div>
+    <form method="post" action="/admin/user/<%= user.id %>/status" class="row-actions admin-form">
+      <select name="status"><option value="active" <%= user.status === 'active' ? 'selected' : '' %>>Active</option><option value="disabled" <%= user.status === 'disabled' ? 'selected' : '' %>>Disabled</option></select>
+      <button class="btn btn-primary btn-sm">Save status</button>
+    </form>
+  </section>
+  <section class="admin-panel"><div class="panel-head"><h2>Orders & returns</h2></div>
+    <% orders.forEach(o => { %><div class="return-line"><a href="/admin/order/<%= o.id %>"><%= o.order_no %></a><span class="badge badge-<%= o.status %>"><%= statusLabel(o.status, lang) %></span><strong><%= money(o.total_cents) %></strong></div><% }) %>
+    <% returns.forEach(r => { %><div class="return-line"><a href="/admin/return/<%= r.id %>"><%= r.rma_no %></a><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></div><% }) %>
+    <% if (!orders.length && !returns.length) { %><p class="muted">No activity yet.</p><% } %>
+  </section>
+</div>
+<section class="admin-panel"><div class="panel-head"><h2>Danger zone</h2></div>
+  <form method="post" action="/admin/user/<%= user.id %>/delete" onsubmit="return confirm('Permanently delete this customer?')"><button class="btn btn-ghost danger">Delete customer</button></form>
+</section>
+<%- include('../partials/admin-foot') %>

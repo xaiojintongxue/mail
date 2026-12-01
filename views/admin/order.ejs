@@ -1,0 +1,61 @@
+<%- include('../partials/admin-head') %>
+<a class="back-link" href="/admin/orders">← Orders</a>
+<div class="order-title"><div><h1><%= order.order_no %></h1><p class="muted"><%= order.created_at %> · <%= order.email %></p></div><span class="badge badge-<%= order.status %>"><%= statusLabel(order.status, lang) %></span></div>
+<div class="admin-grid two">
+  <section class="admin-panel">
+    <div class="panel-head"><h2>Items & totals</h2></div>
+    <div class="line-items">
+      <% items.forEach(i => { %><div class="line-item"><% if (i.image) { %><img src="<%= i.image %>" alt=""><% } %><div class="line-info"><strong><%= i.name_en %></strong><small class="muted">× <%= i.qty %> @ <%= money(i.price_cents) %></small></div><strong><%= money(i.price_cents * i.qty) %></strong></div><% }) %>
+    </div>
+    <div class="summary-line"><span>Subtotal</span><strong><%= money(order.subtotal_cents) %></strong></div>
+    <div class="summary-line"><span>Shipping</span><strong><%= money(order.shipping_cents) %></strong></div>
+    <div class="summary-line total"><span>Total</span><strong><%= money(order.total_cents) %></strong></div>
+    <% const paidPayment = payments.find(p => p.status === 'paid'); %>
+    <div class="summary-line total"><span>Customer paid</span><strong><%= paidPayment ? money(paidPayment.amount_cents) : 'Not paid' %></strong></div>
+    <% if (paidPayment) { %><div class="retention-note">Paid via <%= paidPayment.provider %> at <%= paidPayment.updated_at %> · Mode: <%= paidPayment.mode %></div><% } %>
+    <div class="meta-list">
+      <div><span>Ship to</span><strong><%= order.shipping_name %>, <%= order.shipping_address %>, <%= order.shipping_city %> <%= order.shipping_postal %>, <%= order.shipping_country %></strong></div>
+      <div><span>Phone</span><strong><%= order.shipping_phone %></strong></div>
+      <% if (order.note) { %><div><span>Note</span><strong><%= order.note %></strong></div><% } %>
+    </div>
+  </section>
+  <section class="admin-panel">
+    <div class="panel-head"><h2>Fulfillment</h2></div>
+    <form method="post" action="/admin/order/<%= order.id %>/status" class="stack-form admin-form">
+      <label>Status<select name="status">
+        <% ['paid','processing','shipped','completed','cancelled','refunded'].forEach(s => { %><option value="<%= s %>" <%= order.status === s ? 'selected' : '' %>><%= statusLabel(s, lang) %></option><% }) %>
+      </select></label>
+      <label>Carrier<select name="carrier"><option value="">Select carrier</option><% carriers.forEach(c => { %><option value="<%= c.id %>" <%= order.carrier === c.id ? 'selected' : '' %>><%= c.name %> (<%= c.country %>)</option><% }) %></select></label>
+      <label>Tracking number<input name="tracking_no" value="<%= order.tracking_no %>" placeholder="e.g. 00340434160123456789"></label>
+      <p class="muted small">Selecting "Shipped" requires a tracking number. The customer can see live updates when a tracking provider is configured.</p>
+      <button class="btn btn-primary">Update order</button>
+    </form>
+    <% if (order.tracking_no) { %><div class="tracking-head"><div><span class="muted">Current tracking</span><strong><%= carrierById(order.carrier).name %></strong></div><div><strong><%= order.tracking_no %></strong></div></div><% } %>
+  </section>
+</div>
+
+<section class="admin-panel"><div class="panel-head"><h2>Payments & refunds</h2></div>
+  <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Intent</th><th>Amount</th><th>Status</th><th>Mode</th><th>Date</th></tr></thead><tbody>
+  <% payments.forEach(p => { %><tr><td><%= p.provider %></td><td><small><%= p.intent_id %></small></td><td><%= money(p.amount_cents) %></td><td><span class="badge badge-<%= p.status %>"><%= p.status %></span></td><td><%= p.mode %></td><td><%= p.created_at.slice(0, 16).replace('T',' ') %></td></tr><% }) %>
+  </tbody></table></div>
+  <% refunds.forEach(r => { %><div class="retention-note">Refund <%= money(r.amount_cents) %> · <%= r.status %> · <%= r.created_at.slice(0,10) %> · <%= r.reason %></div><% }) %>
+  <form method="post" action="/admin/order/<%= order.id %>/refund" class="form-grid refund-form" onsubmit="return confirm('Issue refund through the payment provider?')">
+    <label>Amount (EUR)<input type="number" step="0.01" name="amount" value="<%= ((order.total_cents || 0) / 100).toFixed(2) %>" required></label>
+    <label>Reason<input name="reason" placeholder="Customer request"></label>
+    <div class="full"><button class="btn btn-ghost">Refund via provider</button></div>
+  </form>
+</section>
+
+<section class="admin-panel"><div class="panel-head"><h2>Tracking events</h2></div>
+  <form method="post" action="/admin/order/<%= order.id %>/tracking-event" class="form-grid">
+    <label>Status<input name="status" placeholder="In transit"></label>
+    <label>Description<input name="description" placeholder="Parcel left sorting center" required></label>
+    <label>Location<input name="location" placeholder="Frankfurt, DE"></label>
+    <label>Time<input name="event_time" placeholder="<%= new Date().toISOString() %>"></label>
+    <div class="full"><button class="btn btn-primary btn-sm">Add event</button></div>
+  </form>
+  <ol class="timeline compact"><% events.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> · <%= e.event_time.slice(0,16).replace('T',' ') %> · <%= e.source %></small></div></li><% }) %></ol>
+</section>
+
+<% if (returns.length) { %><section class="admin-panel"><div class="panel-head"><h2>Related returns</h2></div><% returns.forEach(r => { %><p><a href="/admin/return/<%= r.id %>"><%= r.rma_no %></a> · <%= statusLabel(r.status, lang) %></p><% }) %></section><% } %>
+<%- include('../partials/admin-foot') %>

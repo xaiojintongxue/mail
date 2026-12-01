@@ -1,0 +1,29 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('orders') %></h1>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <% if (!orders.length) { %><div class="empty-panel"><p><%= t('no_orders') %></p><a class="btn btn-primary" href="/shop"><%= t('browse_all') %></a></div><% } %>
+      <% orders.forEach(o => { %>
+        <div class="order-card">
+          <div class="order-card-head">
+            <div><strong><%= o.order_no %></strong><small class="muted"><%= t('order_placed') %>: <%= o.created_at.slice(0, 16).replace('T', ' ') %></small></div>
+            <span class="badge badge-<%= o.status %>"><%= t(o.status) %></span>
+          </div>
+          <div class="order-card-foot">
+            <span><%= money(o.total_cents) %></span>
+            <div class="row-actions">
+              <% if (o.status === 'pending') { %>
+                <form method="post" action="/account/order/<%= o.order_no %>/pay" style="display:inline"><button class="btn-small"><%= t('pay_now') %></button></form>
+                <form method="post" action="/account/order/<%= o.order_no %>/cancel" onsubmit="return confirm('<%= t('confirm') %>?')"><button class="btn-small ghost"><%= t('cancel') %></button></form>
+              <% } %>
+              <a class="btn-small" href="/account/order/<%= o.order_no %>"><%= t('view_order') %></a>
+            </div>
+          </div>
+        </div>
+      <% }) %>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

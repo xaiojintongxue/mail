@@ -1,0 +1,18 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('my_reviews') %></h1>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <% if (!reviews.length) { %><div class="empty-panel"><p><%= t('no_reviews') %></p></div><% } %>
+      <% reviews.forEach(r => { %>
+        <div class="panel review-item">
+          <div><strong class="stars"><% for(let i=1;i<=5;i++) { %><%= i <= r.rating ? '★' : '☆' %><% } %></strong> <strong><%= r.title %></strong></div>
+          <p><%= r.body %></p>
+          <small class="muted"><%= lang === 'zh' ? r.name_zh : r.name_en %> · <%= r.created_at.slice(0, 10) %> · <%= r.status === 'visible' ? t('review_visible') : t('review_pending_note') %></small>
+        </div>
+      <% }) %>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

@@ -1,0 +1,154 @@
+'use strict';
+const express = require('express');
+const crypto = require('node:crypto');
+const { db, getSetting, hashPassword, verifyPassword, encryptText, log } = require('../db');
+const { createSession, destroySession, setFlash, safeRedirect, clientIp, utcNow, asyncRoute, clientGeo, deviceInfo } = require('../util');
+const { t } = require('../i18n');
+
+const router = express.Router();
+const seo = (req, title) => ({ pageTitle: `${title} | ${req.locals?.siteName || 'Northstar Supply'}`, pageDescription: title });
+
+router.get('/login', (req, res) => {
+  if (req.user) return res.redirect('/account');
+  res.render('login', {
+    pageTitle: req.t('login_title'),
+    next: safeRedirect(req.query.next, '/account'),
+    googleEnabled: !!(getSetting('google_client_id') && getSetting('google_client_secret'))
+  });
+});
+
+// Google OAuth login
+router.get('/auth/google', (req, res) => {
+  const clientId = getSetting('google_client_id');
+  const clientSecret = getSetting('google_client_secret');
+  if (!clientId || !clientSecret) { setFlash(res, 'error', req.t('error')); return res.redirect('/login'); }
+  const state = crypto.randomBytes(16).toString('hex');
+  res.cookie('oauth_state', state, { httpOnly: true, maxAge: 300000, sameSite: 'lax' });
+  const redirectUri = `${req.protocol}://${req.get('host')}/auth/google/callback`;
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account'
+  });
+  res.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + params.toString());
+});
+
+router.get('/auth/google/callback', asyncRoute(async (req, res) => {
+  const clientId = getSetting('google_client_id');
+  const clientSecret = getSetting('google_client_secret');
+  const { code, state } = req.query;
+  const cookieState = req.cookies?.oauth_state;
+  res.clearCookie('oauth_state');
+  if (!code || !state || state !== cookieState) {
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  const redirectUri = `${req.protocol}://${req.get('host')}/auth/google/callback`;
+  // Exchange code for tokens
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' })
+  });
+  const tokens = await tokenRes.json();
+  if (!tokens.access_token) {
+    log('warn', 'auth', 'Google OAuth token exchange failed', { error: tokens.error || 'unknown' }, clientIp(req));
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  // Fetch user info
+  const infoRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+    headers: { Authorization: 'Bearer ' + tokens.access_token }
+  });
+  const info = await infoRes.json();
+  if (!info.email) {
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  const email = info.email.toLowerCase();
+  const name = info.name || email.split('@')[0];
+  let user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  const geo = await clientGeo(req);
+  const device = deviceInfo(req);
+  if (!user) {
+    const now = utcNow();
+    const randomPw = crypto.randomBytes(16).toString('base64url');
+    const result = db.prepare(`INSERT INTO users (email,password_hash,password_enc,name,last_login_at,created_at,
+      signup_ip,signup_country,signup_device,last_ip,country,device_info)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(email, hashPassword(randomPw), encryptText(randomPw), name, now, now,
+        geo.ip, geo.country, device, geo.ip, geo.country, device);
+    user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(result.lastInsertRowid));
+    log('info', 'auth', 'User registered via Google', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', user.id);
+  } else if (user.status !== 'active') {
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  } else {
+    db.prepare('UPDATE users SET last_login_at=?,last_ip=?,country=?,device_info=? WHERE id=?')
+      .run(utcNow(), geo.ip, geo.country, device, user.id);
+    log('info', 'auth', 'User signed in via Google', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', user.id);
+  }
+  createSession(res, 'user', user.id);
+  setFlash(res, 'success', req.t('saved'));
+  res.redirect('/account');
+}));
+router.post('/login', asyncRoute(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (!user || user.status !== 'active' || !verifyPassword(password, user.password_hash)) {
+    log('warn', 'auth', 'Failed login', { email }, clientIp(req));
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  const geo = await clientGeo(req);
+  const device = deviceInfo(req);
+  db.prepare('UPDATE users SET last_login_at=?,last_ip=?,country=?,device_info=? WHERE id=?')
+    .run(utcNow(), geo.ip, geo.country, device, user.id);
+  createSession(res, 'user', user.id);
+  log('info', 'auth', 'User signed in', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', user.id);
+  res.redirect(safeRedirect(req.body.next, '/account'));
+}));
+
+router.get('/register', (req, res) => {
+  if (req.user) return res.redirect('/account');
+  res.render('register', { pageTitle: req.t('register_title') });
+});
+router.post('/register', asyncRoute(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password || '');
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password !== confirm || !name) {
+    setFlash(res, 'error', req.t('fill_required'));
+    return res.redirect('/register');
+  }
+  if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) {
+    setFlash(res, 'error', req.t('email_exists'));
+    return res.redirect('/register');
+  }
+  const geo = await clientGeo(req);
+  const device = deviceInfo(req);
+  const now = utcNow();
+  const info = db.prepare(`INSERT INTO users (email,password_hash,password_enc,name,last_login_at,created_at,
+    signup_ip,signup_country,signup_device,last_ip,country,device_info)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(email, hashPassword(password), encryptText(password), name, now, now,
+      geo.ip, geo.country, device, geo.ip, geo.country, device);
+  const id = Number(info.lastInsertRowid);
+  createSession(res, 'user', id);
+  log('info', 'auth', 'User registered', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', id);
+  setFlash(res, 'success', req.t('saved'));
+  res.redirect('/account');
+}));
+
+router.get('/logout', (req, res) => {
+  if (req.user) log('info', 'auth', 'User signed out', {}, clientIp(req), 'user', req.user.id);
+  destroySession(req, res);
+  res.redirect('/');
+});
+
+module.exports = router;

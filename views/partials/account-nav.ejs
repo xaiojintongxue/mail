@@ -1,0 +1,13 @@
+<aside class="account-nav">
+  <div class="account-avatar"><%= (user.name || user.email).slice(0, 1).toUpperCase() %></div>
+  <strong><%= user.name || user.email %></strong>
+  <small class="muted"><%= user.email %></small>
+  <nav>
+    <a href="/account" class="<%= req.path === '/account' ? 'active' : '' %>"><%= t('dashboard') %></a>
+    <a href="/account/orders" class="<%= req.path.startsWith('/account/order') ? 'active' : '' %>"><%= t('orders') %></a>
+    <a href="/account/returns" class="<%= req.path.startsWith('/account/return') ? 'active' : '' %>"><%= t('returns') %></a>
+    <a href="/account/reviews" class="<%= req.path.startsWith('/account/reviews') ? 'active' : '' %>"><%= t('my_reviews') %></a>
+    <a href="/account/profile" class="<%= req.path.startsWith('/account/profile') ? 'active' : '' %>"><%= t('profile') %></a>
+    <a href="/logout"><%= t('logout') %></a>
+  </nav>
+</aside>

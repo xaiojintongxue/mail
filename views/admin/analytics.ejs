@@ -1,0 +1,138 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Analytics</h2><div class="filter-tabs">
+  <% [['24h','Last 24 hours'],['3d','Last 3 days'],['7d','Last week'],['30d','Last month'],['180d','Half year'],['365d','Last year']].forEach(([v,label]) => { %>
+    <a href="/admin/analytics?range=<%= v %>" class="<%= range === v ? 'active' : '' %>"><%= label %></a>
+  <% }) %>
+</div></div>
+
+<div class="kpi-grid" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+  <div class="kpi"><span>UV</span><strong><%= data.kpi.uv %></strong><small>Unique visitors</small></div>
+  <div class="kpi"><span>PV</span><strong><%= data.kpi.pv %></strong><small>Page views</small></div>
+  <div class="kpi"><span>GMV</span><strong><%= money(data.kpi.gmv * 100) %></strong><small>Gross merchandise</small></div>
+  <div class="kpi"><span>Net sales</span><strong><%= money(data.kpi.netSales * 100) %></strong><small>After refunds</small></div>
+  <div class="kpi"><span>Orders</span><strong><%= data.kpi.orders %></strong><small>AOV <%= money(data.kpi.aov * 100) %></small></div>
+  <div class="kpi"><span>Conversion</span><strong><%= data.kpi.conversionRate %>%</strong><small>Payment conversion</small></div>
+</div>
+<div class="kpi-grid" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+  <div class="kpi"><span>Cart abandon</span><strong><%= data.kpi.cartAbandonRate %>%</strong><small>Abandonment rate</small></div>
+  <div class="kpi"><span>New users</span><strong><%= data.kpi.newUsers %></strong><small>Registered</small></div>
+  <div class="kpi"><span>Refunds</span><strong><%= money(data.kpi.refundAmount * 100) %></strong><small>Rate <%= data.kpi.refundRate %>%</small></div>
+  <div class="kpi"><span>Return rate</span><strong><%= data.kpi.returnRate %>%</strong><small>Returns / orders</small></div>
+  <div class="kpi kpi-warn"><span>Pending ship</span><strong><%= data.kpi.pendingShip %></strong><small>Awaiting fulfillment</small></div>
+  <div class="kpi kpi-warn"><span>Pending after-sales</span><strong><%= data.kpi.pendingAfter %></strong><small>Need review</small></div>
+</div>
+
+<section class="admin-panel"><div class="panel-head"><h2>Visible widgets</h2></div>
+  <form method="post" action="/admin/analytics/widgets" class="widget-toggles">
+    <% [['visits','Site visits'],['productviews','Product views'],['orders','Orders'],['revenue','Revenue'],['topproducts','Top sold products'],['productviews_detail','Product view detail'],['geo','User geography'],['devices','User devices'],['hourdist','Visit hour distribution'],['lowstock','Stock warnings']].forEach(([k,label]) => { %>
+      <label class="check-line"><input type="checkbox" name="<%= k %>" value="1" <%= widgets.includes(k) ? 'checked' : '' %>> <%= label %></label>
+    <% }) %>
+    <button class="btn btn-primary btn-sm">Save preferences</button>
+  </form>
+</section>
+
+<div class="admin-grid two">
+  <% if (widgets.includes('visits')) { %><%- include('../partials/chart', { title: 'Site visits (PV)', subtitle: 'Store traffic', labels: data.labels, values: data.visits, color: '#3f7c6a' }) %><% } %>
+  <% if (widgets.includes('productviews')) { %><%- include('../partials/chart', { title: 'Product views', subtitle: 'Product page visits', labels: data.labels, values: data.productViews, color: '#8a6dbb' }) %><% } %>
+  <% if (widgets.includes('orders')) { %><%- include('../partials/chart', { title: 'Orders', subtitle: 'Placed orders', labels: data.labels, values: data.orders, color: '#c97b4a' }) %><% } %>
+  <% if (widgets.includes('revenue')) { %><%- include('../partials/chart', { title: 'Revenue', subtitle: 'Paid orders', labels: data.labels, values: data.revenue, color: '#2f5d78' }) %><% } %>
+</div>
+
+<% if (widgets.includes('hourdist')) { %>
+<section class="admin-panel"><div class="panel-head"><h2>Visit hour distribution</h2><span class="muted">Hover bars for details</span></div>
+  <div class="hour-chart">
+    <% const maxH = Math.max(...data.hourDist.map(h => h.visits), 1); %>
+    <% data.hourDist.forEach(h => { %>
+      <div class="hour-bar-wrap" title="<%= h.hour %>:00 — <%= h.visits %> visits">
+        <div class="hour-bar" style="height:<%= Math.max(4, Math.round((h.visits / maxH) * 100)) %>%"></div>
+        <small><%= h.hour %></small>
+      </div>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+
+<% if (widgets.includes('topproducts')) { %>
+<section class="admin-panel"><div class="panel-head"><h2>Hot products TOP 10</h2><span class="muted">Hover rows for conversion detail</span></div>
+  <div class="table-wrap"><table class="interactive-table"><thead><tr>
+    <th>#</th><th>Product</th><th>Views</th><th>Units sold</th><th>Revenue</th><th>Conversion</th><th>Stock</th>
+  </tr></thead><tbody>
+  <% data.topProducts.forEach((p, i) => { %>
+    <tr title="<%= p.name_en %> — Views: <%= p.views %>, Sold: <%= p.qty %>, Revenue: <%= money(p.revenue) %>, Conversion: <%= p.views ? ((p.qty / p.views) * 100).toFixed(1) : '0.0' %>%">
+      <td><%= i + 1 %></td>
+      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong><br><small class="muted"><%= p.slug %></small></td>
+      <td><%= p.views %></td>
+      <td><%= p.qty %></td>
+      <td><%= money(p.revenue) %></td>
+      <td><%= p.views ? ((p.qty / p.views) * 100).toFixed(1) : '0.0' %>%</td>
+      <td><span class="badge <%= p.stock <= 5 ? 'badge-pending' : 'badge-paid' %>"><%= p.stock %></span></td>
+    </tr>
+  <% }) %>
+  <% if (!data.topProducts.length) { %><tr><td colspan="7" class="muted">No data yet.</td></tr><% } %>
+  </tbody></table></div>
+</section>
+<% } %>
+
+<% if (widgets.includes('productviews_detail')) { %>
+<section class="admin-panel"><div class="panel-head"><h2>Product views detail</h2><span class="muted">Which products users browsed</span></div>
+  <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Product</th><th>Slug</th><th>Views</th></tr></thead><tbody>
+  <% data.productViewDetail.forEach(p => { %>
+    <tr title="<%= p.name_en %> — <%= p.views %> views">
+      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong></td>
+      <td><small class="muted"><%= p.slug %></small></td>
+      <td><%= p.views %></td>
+    </tr>
+  <% }) %>
+  <% if (!data.productViewDetail.length) { %><tr><td colspan="3" class="muted">No data yet.</td></tr><% } %>
+  </tbody></table></div>
+</section>
+<% } %>
+
+<div class="admin-grid two">
+  <% if (widgets.includes('geo')) { %>
+  <section class="admin-panel"><div class="panel-head"><h2>User geography</h2><span class="muted">By IP country</span></div>
+    <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Country / region</th><th>Visitors</th><th>Hits</th></tr></thead><tbody>
+    <% data.geoRows.forEach(g => { %>
+      <tr title="<%= g.country %> — <%= g.visitors %> unique visitors, <%= g.hits %> page hits">
+        <td><strong><%= g.country %></strong></td>
+        <td><%= g.visitors %></td>
+        <td><%= g.hits %></td>
+      </tr>
+    <% }) %>
+    <% if (!data.geoRows.length) { %><tr><td colspan="3" class="muted">No data yet.</td></tr><% } %>
+    </tbody></table></div>
+  </section>
+  <% } %>
+  <% if (widgets.includes('devices')) { %>
+  <section class="admin-panel"><div class="panel-head"><h2>User devices</h2><span class="muted">Browser / OS</span></div>
+    <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Device</th><th>Visitors</th><th>Hits</th></tr></thead><tbody>
+    <% data.deviceRows.forEach(d => { %>
+      <tr title="<%= d.device %> — <%= d.visitors %> unique visitors, <%= d.hits %> page hits">
+        <td><strong><%= d.device %></strong></td>
+        <td><%= d.visitors %></td>
+        <td><%= d.hits %></td>
+      </tr>
+    <% }) %>
+    <% if (!data.deviceRows.length) { %><tr><td colspan="3" class="muted">No data yet.</td></tr><% } %>
+    </tbody></table></div>
+  </section>
+  <% } %>
+</div>
+
+<% if (widgets.includes('lowstock')) { %>
+<section class="admin-panel"><div class="panel-head"><h2>Low stock warnings</h2><span class="muted">Stock ≤ 5</span></div>
+  <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Product</th><th>Slug</th><th>Stock</th><th></th></tr></thead><tbody>
+  <% data.lowStock.forEach(p => { %>
+    <tr title="<%= p.name_en %> — only <%= p.stock %> left">
+      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong></td>
+      <td><small class="muted"><%= p.slug %></small></td>
+      <td><span class="badge <%= p.stock <= 2 ? 'badge-cancelled' : 'badge-pending' %>"><%= p.stock %></span></td>
+      <td><a class="btn-tiny" href="/admin/product/<%= p.id %>/edit">Restock</a></td>
+    </tr>
+  <% }) %>
+  <% if (!data.lowStock.length) { %><tr><td colspan="4" class="muted">All products have sufficient stock.</td></tr><% } %>
+  </tbody></table></div>
+</section>
+<% } %>
+
+<%- include('../partials/admin-foot') %>

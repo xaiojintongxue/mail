@@ -1,0 +1,36 @@
+<%- include('../partials/admin-head') %>
+<div class="kpi-grid">
+  <a class="kpi kpi-link" href="/admin/orders?status=open"><span>Open orders</span><strong><%= counts.orders %></strong><small>Need fulfillment →</small></a>
+  <div class="kpi"><span>Paid revenue</span><strong><%= money(counts.revenue) %></strong><small>All-time settled</small></div>
+  <div class="kpi"><span>Active products</span><strong><%= counts.products %></strong><small>Live on storefront</small></div>
+  <div class="kpi"><span>Customers</span><strong><%= counts.users %></strong><small>Registered accounts</small></div>
+  <a class="kpi kpi-warn kpi-link" href="/admin/returns?status=pending"><span>Open returns</span><strong><%= counts.returns %></strong><small>Require review →</small></a>
+</div>
+
+<div class="admin-grid two">
+  <%- include('../partials/chart', { title: 'Site visits (7 days)', subtitle: 'Daily visitors', labels: analytics.labels, values: analytics.visits, color: '#3f7c6a', unit: '' }) %>
+  <%- include('../partials/chart', { title: 'Product views (7 days)', subtitle: 'Product page visits', labels: analytics.labels, values: analytics.productViews, color: '#8a6dbb', unit: '' }) %>
+</div>
+
+<div class="admin-grid two">
+  <section class="admin-panel"><div class="panel-head"><h2>Server status</h2><a href="/admin/system">Details →</a></div>
+    <div class="gauge-grid">
+      <div class="gauge"><span>CPU</span><strong><%= status.cpuPercent %>%</strong><div class="bar"><i style="width:<%= status.cpuPercent %>%"></i></div></div>
+      <div class="gauge"><span>Memory</span><strong><%= status.memPercent %>%</strong><div class="bar"><i style="width:<%= status.memPercent %>%"></i></div></div>
+      <div class="gauge"><span>Disk</span><strong><%= status.diskPercent %>%</strong><div class="bar"><i style="width:<%= status.diskPercent %>%"></i></div></div>
+    </div>
+    <% if (status.warnings.length) { status.warnings.forEach(w => { %><div class="warning <%= w.level %>"><strong>Action needed:</strong> <%= w.text %></div><% }); } else { %><p class="ok-line">✓ All systems operating normally.</p><% } %>
+  </section>
+  <section class="admin-panel"><div class="panel-head"><h2>Recent orders</h2><a href="/admin/orders">All orders →</a></div>
+    <div class="table-wrap"><table><thead><tr><th>Order</th><th>Status</th><th>Total</th><th>Date</th></tr></thead><tbody>
+      <% recentOrders.forEach(o => { %><tr><td><a href="/admin/order/<%= o.id %>"><%= o.order_no %></a></td><td><span class="badge badge-<%= o.status %>"><%= statusLabel(o.status, lang) %></span></td><td><%= money(o.total_cents) %></td><td><%= o.created_at.slice(0, 10) %></td></tr><% }) %>
+    </tbody></table></div>
+  </section>
+</div>
+
+<section class="admin-panel"><div class="panel-head"><h2>Latest activity</h2><a href="/admin/logs">All logs →</a></div>
+  <div class="table-wrap"><table><thead><tr><th>Time</th><th>Level</th><th>Category</th><th>Message</th></tr></thead><tbody>
+    <% recentLogs.forEach(l => { %><tr><td><%= l.created_at.slice(5, 16).replace('T', ' ') %></td><td><span class="level level-<%= l.level %>"><%= l.level %></span></td><td><%= l.category %></td><td><%= l.message %></td></tr><% }) %>
+  </tbody></table></div>
+</section>
+<%- include('../partials/admin-foot') %>

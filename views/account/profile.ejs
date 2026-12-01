@@ -1,0 +1,37 @@
+<%- include('../partials/site-head') %>
+<main class="container section page-top">
+  <h1><%= t('profile') %></h1>
+  <div class="account-layout">
+    <%- include('../partials/account-nav') %>
+    <div class="account-content">
+      <div class="panel">
+        <h2><%= t('update_profile') %></h2>
+        <form method="post" action="/account/profile" class="form-grid">
+          <label><%= t('full_name') %><input name="name" value="<%= user.name %>" required></label>
+          <label><%= t('email') %><input value="<%= user.email %>" disabled></label>
+          <label><%= t('phone') %><input name="phone" value="<%= user.phone %>"></label>
+          <label><%= t('shipping_address') %><input name="address" value="<%= address.address || '' %>"></label>
+          <label><%= t('city') %><input name="city" value="<%= address.city || '' %>"></label>
+          <label><%= t('postal_code') %><input name="postal" value="<%= address.postal || '' %>"></label>
+          <label><%= t('country') %><input name="country" value="<%= address.country || '' %>"></label>
+          <div class="full"><button class="btn btn-primary"><%= t('save') %></button></div>
+        </form>
+      </div>
+      <div class="panel">
+        <h2><%= t('change_password') %></h2>
+        <form method="post" action="/account/password" class="form-grid">
+          <label><%= t('current_password') %><input type="password" name="current_password" required></label>
+          <label><%= t('new_password') %><input type="password" name="new_password" minlength="8" required></label>
+          <div class="full"><button class="btn btn-ghost"><%= t('save') %></button></div>
+        </form>
+      </div>
+      <div class="meta-list">
+        <div><span><%= t('registered') %></span><strong><%= user.created_at.slice(0, 10) %></strong></div>
+        <div><span><%= t('last_login') %></span><strong><%= user.last_login_at ? user.last_login_at.slice(0, 16).replace('T', ' ') : '-' %></strong></div>
+        <div><span><%= t('status') %></span><strong><%= user.status %></strong></div>
+      </div>
+      <div class="retention-note">ℹ <%= t('account_deleted_notice') %> <%= t('retention_notice', { period: periodLabel }) %></div>
+    </div>
+  </div>
+</main>
+<%- include('../partials/site-foot') %>

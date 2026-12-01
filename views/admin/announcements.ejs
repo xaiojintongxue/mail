@@ -1,0 +1,32 @@
+<%- include('../partials/admin-head') %>
+<div class="panel-head"><h2>Homepage announcements</h2><a href="/" target="_blank">View homepage ↗</a></div>
+<p class="muted">When no announcement is active, visitors see the welcome message instead.</p>
+<section class="admin-panel">
+<% items.forEach(a => { %>
+  <form method="post" action="/admin/announcements/<%= a.id %>" class="announcement-row">
+    <div class="form-grid">
+      <label>Title (EN)<input name="title_en" value="<%= a.title_en %>"></label>
+      <label>Title (中文)<input name="title_zh" value="<%= a.title_zh %>"></label>
+      <label class="full">Body (EN)<textarea name="body_en" rows="2"><%= a.body_en %></textarea></label>
+      <label class="full">Body (中文)<textarea name="body_zh" rows="2"><%= a.body_zh %></textarea></label>
+      <label>Start<input type="datetime-local" name="start_at" value="<%= a.start_at ? a.start_at.slice(0,16) : '' %>"></label>
+      <label>End<input type="datetime-local" name="end_at" value="<%= a.end_at ? a.end_at.slice(0,16) : '' %>"></label>
+      <label class="check-line"><input type="checkbox" name="active" value="1" <%= a.active ? 'checked' : '' %>> Active</label>
+      <div class="row-actions"><button class="btn btn-primary btn-sm">Save</button>
+        <button class="btn-tiny danger" form="del-ann-<%= a.id %>">Delete</button></div>
+    </div>
+  </form>
+  <form id="del-ann-<%= a.id %>" method="post" action="/admin/announcements/<%= a.id %>/delete" onsubmit="return confirm('Delete announcement?')"></form>
+<% }) %>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Add announcement</h2></div>
+  <form method="post" action="/admin/announcements" class="form-grid">
+    <label>Title (EN)<input name="title_en" required></label><label>Title (中文)<input name="title_zh" required></label>
+    <label class="full">Body (EN)<textarea name="body_en" rows="2"></textarea></label>
+    <label class="full">Body (中文)<textarea name="body_zh" rows="2"></textarea></label>
+    <label>Start<input type="datetime-local" name="start_at"></label><label>End<input type="datetime-local" name="end_at"></label>
+    <label class="check-line"><input type="checkbox" name="active" value="1" checked> Active</label>
+    <div class="full"><button class="btn btn-primary">Publish</button></div>
+  </form>
+</section>
+<%- include('../partials/admin-foot') %>
