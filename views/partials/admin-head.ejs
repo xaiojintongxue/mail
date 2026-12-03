@@ -40,8 +40,17 @@
   <main class="admin-main">
     <div class="admin-topbar">
       <div><strong><%= pageTitle %></strong><span class="muted">Northstar Commerce Control Center</span></div>
-      <% const langParams = new URLSearchParams(Object.assign({}, req.query, { lang: lang === 'zh' ? 'en' : 'zh' })); %>
-      <% const langHref = (req.baseUrl || '') + (req.path || '/') + '?' + langParams.toString(); %>
-      <div class="topbar-actions"><a class="lang-switch" href="<%= langHref %>"><%= lang === 'zh' ? 'EN' : '中文' %></a><span class="admin-avatar"><%= admin.display_name.slice(0, 1).toUpperCase() %></span></div>
+      <div class="topbar-actions">
+        <div class="lang-picker">
+          <button type="button" class="lang-current" id="adminLangCurrent" aria-haspopup="true" aria-expanded="false"><%= ({en:'EN',zh:'中文',nl:'NL',de:'DE',fr:'FR'})[lang] || 'EN' %> ▾</button>
+          <div class="lang-menu" id="adminLangMenu" role="menu">
+            <% (langs || ['en','zh','nl','de','fr']).forEach(function (l) { %>
+            <% const lp = new URLSearchParams(Object.assign({}, req.query, { lang: l })); %>
+            <a href="<%= (req.baseUrl || '') + (req.path || '/') %>?<%= lp.toString() %>" role="menuitem" class="<%= l === lang ? 'active' : '' %>"><%= ({en:'English',zh:'中文',nl:'Nederlands',de:'Deutsch',fr:'Français'})[l] %></a>
+            <% }) %>
+          </div>
+        </div>
+        <span class="admin-avatar"><%= admin.display_name.slice(0, 1).toUpperCase() %></span>
+      </div>
     </div>
     <% if (flash && (flash.success || flash.error)) { %><div class="flash <%= flash.error ? 'flash-error' : 'flash-success' %>"><%= flash.error || flash.success %></div><% } %>

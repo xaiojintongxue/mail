@@ -1,5 +1,9 @@
 'use strict';
 const { getSetting } = require('./db');
+const locales = require('./i18n-locales');
+
+// Supported UI languages. English is the fallback for any missing key.
+const LANGUAGES = ['en', 'zh', 'nl', 'de', 'fr'];
 
 const dict = {
   en: {
@@ -188,12 +192,14 @@ const dict = {
     trust_secure: 'SSL 加密结算', trust_footer_note: '您的支付受行业标准加密保护。'
   }
 };
+// Merge the additional locales (nl/de/fr) into the dictionary.
+Object.assign(dict, locales);
 
 function getLang(req) {
   const queryLang = req?.query?.lang;
   const cookieLang = req?.cookies?.lang;
   let lang = queryLang || cookieLang || 'en';
-  if (!['en', 'zh'].includes(lang)) lang = 'en';
+  if (!LANGUAGES.includes(lang)) lang = 'en';
   return lang;
 }
 function t(req, key, vars = {}) {
@@ -202,10 +208,15 @@ function t(req, key, vars = {}) {
   for (const [k, v] of Object.entries(vars)) s = String(s).replaceAll('{' + k + '}', String(v));
   return s;
 }
+const PERIOD_LABELS = {
+  '6m': { en: '6 months', zh: '6 个月', nl: '6 maanden', de: '6 Monate', fr: '6 mois' },
+  '1y': { en: '1 year', zh: '1 年', nl: '1 jaar', de: '1 Jahr', fr: '1 an' },
+  '2y': { en: '2 years', zh: '2 年', nl: '2 jaar', de: '2 Jahre', fr: '2 ans' },
+  '3y': { en: '3 years', zh: '3 年', nl: '3 jaar', de: '3 Jahre', fr: '3 ans' }
+};
 function periodLabel(period, lang) {
-  const map = { '6m': ['6 months', '6 个月'], '1y': ['1 year', '1 年'], '2y': ['2 years', '2 年'], '3y': ['3 years', '3 年'] };
-  const entry = map[period] || map['1y'];
-  return entry[lang === 'zh' ? 1 : 0];
+  const entry = PERIOD_LABELS[period] || PERIOD_LABELS['1y'];
+  return entry[lang] || entry.en;
 }
 function currencyLocale(currency) {
   return ({ CNY: 'zh-CN', JPY: 'ja-JP', USD: 'en-US', GBP: 'en-GB', CHF: 'de-CH', SEK: 'sv-SE',
@@ -216,4 +227,13 @@ function money(cents, currency) {
 }
 function langLocale() { return 'en-IE'; }
 
-module.exports = { dict, getLang, t, periodLabel, money, langLocale, siteName: (lang) => getSetting(lang === 'zh' ? 'site_name_zh' : 'site_name_en') };
+// Site name / tagline per language, falling back to the English setting.
+function localizedSetting(key, lang) {
+  return getSetting(`${key}_${lang}`) || getSetting(`${key}_en`) || '';
+}
+module.exports = {
+  dict, LANGUAGES, getLang, t, periodLabel, money, langLocale,
+  localizedSetting,
+  siteName: (lang) => localizedSetting('site_name', lang),
+  tagline: (lang) => localizedSetting('site_tagline', lang)
+};

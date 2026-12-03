@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { db, getSetting, log } = require('./db');
-const { getLang, t, periodLabel, money, siteName } = require('./i18n');
+const { getLang, t, periodLabel, money, siteName, LANGUAGES } = require('./i18n');
 
 const USER_COOKIE = 'ns_sid';
 const ADMIN_COOKIE = 'ns_admin_sid';
@@ -109,6 +109,7 @@ function sessionMiddleware(req, res, next) {
   res.locals.db = db;
   res.locals.t = req.t;
   res.locals.lang = req.lang;
+  res.locals.langs = LANGUAGES;
   res.locals.user = req.user;
   res.locals.admin = req.admin;
   res.locals.siteName = siteName(req.lang);
@@ -131,8 +132,7 @@ function sessionMiddleware(req, res, next) {
     return !!(p && p.flash_active === 1 && Number(p.flash_price_cents) > 0 &&
       (!p.flash_start || p.flash_start <= now) && (!p.flash_end || p.flash_end >= now));
   };
-  const allowedLangs = ['en', 'zh'];
-  if (req.query.lang && allowedLangs.includes(req.query.lang)) setCookie(res, LANG_COOKIE, req.query.lang, { maxAge: 31536000, httpOnly: false });
+  if (req.query.lang && LANGUAGES.includes(req.query.lang)) setCookie(res, LANG_COOKIE, req.query.lang, { maxAge: 31536000, httpOnly: false });
   next();
 }
 function setFlash(res, type, message) {

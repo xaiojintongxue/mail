@@ -5,8 +5,14 @@
   <div class="form-grid">
     <label>Store name (EN)<input name="site_name_en" value="<%= settings.site_name_en %>"></label>
     <label>商店名称 (中文)<input name="site_name_zh" value="<%= settings.site_name_zh %>"></label>
+    <label>Store name (NL)<input name="site_name_nl" value="<%= settings.site_name_nl %>"></label>
+    <label>Store name (DE)<input name="site_name_de" value="<%= settings.site_name_de %>"></label>
+    <label>Store name (FR)<input name="site_name_fr" value="<%= settings.site_name_fr %>"></label>
     <label class="full">Tagline (EN)<input name="site_tagline_en" value="<%= settings.site_tagline_en %>"></label>
     <label class="full">标语 (中文)<input name="site_tagline_zh" value="<%= settings.site_tagline_zh %>"></label>
+    <label class="full">Tagline (NL)<input name="site_tagline_nl" value="<%= settings.site_tagline_nl %>"></label>
+    <label class="full">Tagline (DE)<input name="site_tagline_de" value="<%= settings.site_tagline_de %>"></label>
+    <label class="full">Tagline (FR)<input name="site_tagline_fr" value="<%= settings.site_tagline_fr %>"></label>
     <label>Public base URL<input name="site_base_url" value="<%= settings.site_base_url || '' %>" placeholder="https://shop.example.com"></label>
     <label>Currency<select name="currency"><% currencies.forEach(([code,label]) => { %><option value="<%= code %>" <%= settings.currency === code ? 'selected' : '' %>><%= label %></option><% }) %></select></label>
     <label>Support email (EN)<input name="admin_email_en" value="<%= settings.admin_email_en %>"></label>

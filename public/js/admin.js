@@ -6,6 +6,24 @@
   var sidebar = document.getElementById('adminSidebar');
   if (toggle && sidebar) toggle.addEventListener('click', function () { sidebar.classList.toggle('open'); });
 
+  // Language picker dropdown
+  (function initLangPicker() {
+    var btn = document.getElementById('adminLangCurrent') || document.getElementById('langCurrent');
+    var menu = document.getElementById('adminLangMenu') || document.getElementById('langMenu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = menu.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', function (e) {
+      if (!menu.contains(e.target) && e.target !== btn) {
+        menu.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  })();
+
   // ── Interactive charts: bar/line toggle, hover tooltip, animated bars ──
   function fmtValue(v, unit) {
     if (unit) return unit + Number(v).toLocaleString();

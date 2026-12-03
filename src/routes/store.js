@@ -4,7 +4,7 @@ const multer = require('multer');
 const path = require('node:path');
 const { db, getSetting, setSetting, log, touchStat, touchCategory, touchProductView, trackCartEvent, UPLOAD_DIR } = require('../db');
 const { requireUser, asyncRoute, parseJson, utcNow, randomOrderNo, setFlash, clientIp } = require('../util');
-const { t, getLang } = require('../i18n');
+const { t, getLang, LANGUAGES, localizedSetting } = require('../i18n');
 const { createCheckout, paypalCapture, markPaid } = require('../payments');
 const { transaction, effectivePrice, reserveStock } = require('../orders');
 const { sendSupportMail } = require('../mail');
@@ -72,11 +72,11 @@ function seasonalMessage(lang) {
 function seo(req, pageTitle, description, image = '') {
   const lang = getLang(req);
   return {
-    pageTitle: `${pageTitle} | ${getSetting(lang === 'zh' ? 'site_name_zh' : 'site_name_en')}`,
+    pageTitle: `${pageTitle} | ${localizedSetting('site_name', lang)}`,
     pageDescription: description,
     pageImage: image,
     canonical: getSetting('site_base_url') ? getSetting('site_base_url') + req.originalUrl.split('?')[0] : '',
-    langAlt: req.query.lang === 'zh' ? 'en' : 'zh'
+    lang, langs: LANGUAGES
   };
 }
 
@@ -87,7 +87,7 @@ router.get('/', (req, res) => {
   const announcement = activeAnnouncement();
   const categories = db.prepare('SELECT * FROM categories WHERE active=1 ORDER BY sort_order').all();
   res.render('home', {
-    ...seo(req, t(req, 'nav_home'), getSetting(lang === 'zh' ? 'site_tagline_zh' : 'site_tagline_en')),
+    ...seo(req, t(req, 'nav_home'), localizedSetting('site_tagline', lang)),
     products, flash, announcement, categories, season: seasonalMessage(lang), nameOf, descOf
   });
 });

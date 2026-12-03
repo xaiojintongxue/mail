@@ -65,6 +65,16 @@
   </div>
 </div>
 <% } %>
+<script id="nsI18n" type="application/json"><%- JSON.stringify({
+  lang: lang,
+  remove: t('remove'), free: t('free'), error: t('error'),
+  support_sent: t('support_sent'), support_queued: t('support_queued'),
+  err_name_required: t('err_name_required'), err_email_invalid: t('err_email_invalid'),
+  err_password_short: t('err_password_short'), err_password_mismatch: t('err_password_mismatch'),
+  err_address_required: t('err_address_required'), err_city_required: t('err_city_required'),
+  err_postal_required: t('err_postal_required'), err_country_required: t('err_country_required'),
+  err_return_reason: t('err_return_reason')
+}).replace(/</g, '\\u003c') %></script>
 <script src="/js/site.js?v=<%= assetVersion %>" defer></script>
 </body>
 </html>

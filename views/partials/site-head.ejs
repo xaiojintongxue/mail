@@ -6,8 +6,11 @@
   <title><%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : siteName %></title>
   <meta name="description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : siteName %>">
   <% if (typeof canonical !== 'undefined' && canonical) { %><link rel="canonical" href="<%= canonical %>"><% } %>
-  <link rel="alternate" hreflang="en" href="<%= (typeof canonical !== 'undefined' && canonical || '/') %>?lang=en">
-  <link rel="alternate" hreflang="zh" href="<%= (typeof canonical !== 'undefined' && canonical || '/') %>?lang=zh">
+  <% var baseHref = (typeof canonical !== 'undefined' && canonical || '/'); %>
+  <% (typeof langs !== 'undefined' && langs ? langs : ['en','zh','nl','de','fr']).forEach(function (l) { %>
+  <link rel="alternate" hreflang="<%= l %>" href="<%= baseHref %><%= baseHref.includes('?') ? '&' : '?' %>lang=<%= l %>">
+  <% }) %>
+  <link rel="alternate" hreflang="x-default" href="<%= baseHref %>">
   <meta property="og:title" content="<%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : siteName %>">
   <meta property="og:description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : siteName %>">
   <% if (typeof pageImage !== 'undefined' && pageImage) { %><meta property="og:image" content="<%= pageImage %>"><% } %>
@@ -30,7 +33,14 @@
       <a href="/shop"><%= t('nav_shop') %></a>
       <a href="/cart"><%= t('nav_cart') %> <span class="cart-badge" id="cartBadge">0</span></a>
       <% if (user) { %><a href="/account"><%= t('nav_account') %></a><% } else { %><a href="/login"><%= t('login') %></a><% } %>
-      <a class="lang-switch" href="?lang=<%= lang === 'zh' ? 'en' : 'zh' %>" title="<%= t('switch_language') %>"><%= lang === 'zh' ? 'EN' : '中文' %></a>
+      <div class="lang-picker">
+        <button type="button" class="lang-current" id="langCurrent" aria-haspopup="true" aria-expanded="false" title="<%= t('language') %>"><%= ({en:'EN',zh:'中文',nl:'NL',de:'DE',fr:'FR'})[lang] || 'EN' %> ▾</button>
+        <div class="lang-menu" id="langMenu" role="menu">
+          <% (typeof langs !== 'undefined' && langs ? langs : ['en','zh','nl','de','fr']).forEach(function (l) { %>
+          <a href="?lang=<%= l %>" role="menuitem" class="<%= l === lang ? 'active' : '' %>"><%= ({en:'English',zh:'中文',nl:'Nederlands',de:'Deutsch',fr:'Français'})[l] %></a>
+          <% }) %>
+        </div>
+      </div>
     </nav>
   </div>
 </header>

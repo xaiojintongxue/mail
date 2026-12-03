@@ -33,6 +33,14 @@ button,input,select,textarea{font:inherit;color:inherit}
 .main-nav{display:flex;align-items:center;gap:28px;font-size:.94rem;font-weight:600}
 .main-nav a{white-space:nowrap}
 .lang-switch{border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:.82rem;background:#fff}
+.lang-picker{position:relative}
+.lang-current{border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:700;background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap}
+.lang-current:hover{border-color:var(--accent)}
+.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:150px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.12);padding:6px;display:none;z-index:100}
+.lang-menu.open{display:block}
+.lang-menu a{display:block;padding:9px 12px;border-radius:7px;font-size:.85rem;color:var(--ink);text-decoration:none;white-space:nowrap}
+.lang-menu a:hover{background:#eef4ef}
+.lang-menu a.active{background:var(--accent);color:#fff;font-weight:700}
 .cart-badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--accent);color:#fff;font-size:.7rem;margin-left:2px}
 .nav-toggle{display:none;background:none;border:0;flex-direction:column;gap:5px;padding:8px;cursor:pointer}
 .nav-toggle span{display:block;width:22px;height:2px;background:var(--ink);border-radius:2px}

@@ -990,7 +990,7 @@ router.get('/settings', (req, res) => {
   res.render('admin/settings', { pageTitle: 'Settings', settings: getAllSettings() });
 });
 router.post('/settings', (req, res) => {
-  const keys = ['site_name_en','site_name_zh','site_tagline_en','site_tagline_zh','site_base_url','currency','inactivity_period',
+  const keys = ['site_name_en','site_name_zh','site_name_nl','site_name_de','site_name_fr','site_tagline_en','site_tagline_zh','site_tagline_nl','site_tagline_de','site_tagline_fr','site_base_url','currency','inactivity_period',
     'admin_email_en','admin_email_zh','shipping_flat_cents','free_shipping_threshold_cents','payment_provider','stripe_mode',
     'stripe_secret_key','stripe_webhook_secret','paypal_mode','paypal_client_id','paypal_client_secret',
     'worldfirst_payment_url','worldfirst_secret_key','waffopancake_payment_url','waffopancake_token',

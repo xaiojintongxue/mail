@@ -28,6 +28,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .admin-topbar strong{display:block;font-size:1.2rem}
 .admin-topbar span{font-size:.78rem}
 .topbar-actions{display:flex;align-items:center;gap:12px}
+.lang-picker{position:relative}
+.lang-current{border:1px solid var(--line);padding:6px 11px;border-radius:8px;font-size:.76rem;font-weight:700;background:#fff;color:var(--ink);cursor:pointer}
+.lang-current:hover{border-color:var(--accent)}
+.lang-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:150px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.14);padding:6px;display:none;z-index:100}
+.lang-menu.open{display:block}
+.lang-menu a{display:block;padding:8px 11px;border-radius:7px;font-size:.82rem;color:var(--ink);text-decoration:none}
+.lang-menu a:hover{background:#eef4ef}
+.lang-menu a.active{background:var(--accent);color:#fff;font-weight:700}
 .admin-avatar{width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700}
 .admin-nav-toggle{display:none;background:var(--sidebar);color:#fff;border:0;padding:10px 14px;border-radius:8px;margin-bottom:12px}
 .flash{padding:11px 14px;border-radius:9px;margin-bottom:16px}

@@ -21,13 +21,22 @@
   </style>
 </head>
 <body>
+  <% var L = typeof lang === 'undefined' ? 'en' : lang; %>
+  <% var texts = {
+       en: { title:'Something went wrong', body:'This page could not be loaded right now. Please try again shortly. Your data is safe.', reload:'Reload', home:'Go to home' },
+       zh: { title:'出错了', body:'页面暂时无法加载，请稍后重试。您的数据是安全的。', reload:'重新加载', home:'返回首页' },
+       nl: { title:'Er is iets misgegaan', body:'Deze pagina kan momenteel niet worden geladen. Probeer het binnenkort opnieuw. Uw gegevens zijn veilig.', reload:'Herladen', home:'Naar home' },
+       de: { title:'Etwas ist schiefgelaufen', body:'Diese Seite kann derzeit nicht geladen werden. Bitte versuchen Sie es in Kürze erneut. Ihre Daten sind sicher.', reload:'Neu laden', home:'Zur Startseite' },
+       fr: { title:'Une erreur est survenue', body:'Cette page ne peut pas être chargée pour le moment. Veuillez réessayer prochainement. Vos données sont en sécurité.', reload:'Recharger', home:'Accueil' }
+     }; %>
+  <% var T = texts[L] || texts.en; %>
   <div class="card">
     <div class="emoji">😕</div>
-    <h1><%= typeof pageTitle !== 'undefined' ? pageTitle : 'Something went wrong' %></h1>
-    <p><%= typeof message !== 'undefined' && message ? message : (typeof lang !== 'undefined' && lang === 'zh' ? '页面暂时无法加载，请稍后重试。您的数据是安全的。' : 'This page could not be loaded right now. Please try again shortly. Your data is safe.') %></p>
+    <h1><%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : T.title %></h1>
+    <p><%= typeof message !== 'undefined' && message ? message : T.body %></p>
     <div class="actions">
-      <a class="primary" href="javascript:location.reload()"><%= typeof lang !== 'undefined' && lang === 'zh' ? '重新加载' : 'Reload' %></a>
-      <a class="ghost" href="/"><%= typeof lang !== 'undefined' && lang === 'zh' ? '返回首页' : 'Go to home' %></a>
+      <a class="primary" href="javascript:location.reload()"><%= T.reload %></a>
+      <a class="ghost" href="/"><%= T.home %></a>
     </div>
   </div>
 </body>

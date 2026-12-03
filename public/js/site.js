@@ -3,6 +3,10 @@
   var config = { shipping_flat_cents: 490, free_shipping_threshold_cents: 8000, currency: 'EUR', user_id: 0 };
   var cart = [];
   var productMap = {};
+  // UI strings come from the server-side i18n dictionary (all 5 languages).
+  var I18N = {};
+  try { var i18nEl = document.getElementById('nsI18n'); if (i18nEl) I18N = JSON.parse(i18nEl.textContent || '{}'); } catch (e) { I18N = {}; }
+  function L(key, fallback) { return I18N[key] || fallback; }
 
   function cartKey() {
     return config.user_id ? 'ns_cart_u' + config.user_id : 'ns_cart_guest';
@@ -61,15 +65,24 @@
     toggle.setAttribute('aria-expanded', nav.classList.contains('open') ? 'true' : 'false');
   });
 
-  document.querySelectorAll('.lang-switch').forEach(function (a) {
-    a.addEventListener('click', function (e) {
-      var url = new URL(a.href, window.location.href);
-      var params = new URLSearchParams(window.location.search);
-      params.set('lang', params.get('lang') === 'zh' ? 'en' : 'zh');
-      url.search = params.toString();
-      a.href = url.pathname + url.search;
+  // Language picker dropdown
+  (function initLangPicker() {
+    var btn = document.getElementById('langCurrent');
+    var menu = document.getElementById('langMenu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = menu.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
-  });
+    document.addEventListener('click', function (e) {
+      if (!menu.contains(e.target) && e.target !== btn) {
+        menu.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    // Links already carry ?lang=xx; the server stores the choice in a cookie.
+  })();
 
   document.querySelectorAll('.add-cart').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -112,13 +125,13 @@
       var image = p.images && p.images[0] ? '<img src="' + p.images[0] + '" alt="">' : '';
       div.innerHTML = image + '<div class="line-info"><strong>' + name + '</strong><small class="muted">' + money(price) + '</small></div>' +
         '<input type="number" min="1" max="' + p.stock + '" value="' + item.qty + '" data-cart-qty="' + item.id + '">' +
-        '<button class="remove-btn" data-remove="' + item.id + '">' + (document.documentElement.lang === 'zh' ? '删除' : 'Remove') + '</button>';
+        '<button class="remove-btn" data-remove="' + item.id + '">' + L('remove', 'Remove') + '</button>';
       holder.appendChild(div);
     });
     var shipping = subtotal >= (config.free_shipping_threshold_cents || 8000) ? 0 : (config.shipping_flat_cents || 490);
     var set = function (id, value) { var el = document.getElementById(id); if (el) el.textContent = value; };
     set('subtotal', money(subtotal));
-    set('shipping', shipping === 0 ? (document.documentElement.lang === 'zh' ? '免费' : 'Free') : money(shipping));
+    set('shipping', shipping === 0 ? L('free', 'Free') : money(shipping));
     set('grandTotal', money(subtotal + shipping));
     var empty = document.getElementById('cartEmpty');
     var summary = document.getElementById('cartSummary');
@@ -231,8 +244,7 @@
       fetch('/api/support', { method: 'POST', body: new FormData(e.target), credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          var zh = document.documentElement.lang === 'zh';
-          result.innerHTML = '<div class="flash flash-success">' + (d.ok ? (d.emailSent ? (zh ? '您的消息已发送至客服邮箱。' : 'Your message was sent to our support team.') : (zh ? '您的消息已保存，客服邮箱尚未配置完成。' : 'Your message was saved. Email delivery is not configured yet.')) : (d.error || 'Error')) + '</div>';
+          result.innerHTML = '<div class="flash flash-success">' + (d.ok ? (d.emailSent ? L('support_sent', 'Your message was sent to our support team.') : L('support_queued', 'Your message was saved. Email delivery is not configured yet.')) : (d.error || L('error', 'Error'))) + '</div>';
           if (d.ok) e.target.reset();
         })
         .catch(function () { result.innerHTML = '<div class="flash flash-error">Error</div>'; })
@@ -244,17 +256,16 @@
   updateBadge();
   // ── Client-side form validation with clear, localized messages ──
   (function initFormValidation() {
-    var zh = document.documentElement.lang === 'zh';
     var MSG = {
-      name: zh ? '请输入姓名' : 'Please enter your name',
-      email: zh ? '请输入有效的邮箱地址' : 'Please enter a valid email address',
-      password: zh ? '密码至少需要 8 位' : 'Password must be at least 8 characters',
-      confirm: zh ? '两次输入的密码不一致' : 'Passwords do not match',
-      address: zh ? '请输入收货地址' : 'Please enter your shipping address',
-      city: zh ? '请输入城市' : 'Please enter your city',
-      postal: zh ? '请输入邮编' : 'Please enter your postal code',
-      country: zh ? '请输入国家/地区' : 'Please enter your country',
-      reason: zh ? '请填写退货原因' : 'Please enter a reason for the return'
+      name: L('err_name_required', 'Please enter your name'),
+      email: L('err_email_invalid', 'Please enter a valid email address'),
+      password: L('err_password_short', 'Password must be at least 8 characters'),
+      confirm: L('err_password_mismatch', 'Passwords do not match'),
+      address: L('err_address_required', 'Please enter your shipping address'),
+      city: L('err_city_required', 'Please enter your city'),
+      postal: L('err_postal_required', 'Please enter your postal code'),
+      country: L('err_country_required', 'Please enter your country'),
+      reason: L('err_return_reason', 'Please enter a reason for the return')
     };
     function fieldError(input, msg) {
       var existing = input.parentElement.querySelector('.field-error');
