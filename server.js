@@ -179,6 +179,8 @@ app.get('/sitemap.xml', (req, res) => {
       const sep = u.includes('?') ? '&amp;' : '?';
       return `<url><loc>${loc}</loc><xhtml:link rel="alternate" hreflang="en" href="${loc}${sep}lang=en"/><xhtml:link rel="alternate" hreflang="zh" href="${loc}${sep}lang=zh"/><changefreq>weekly</changefreq></url>`;
     }).join('') + '</urlset>';
+  // Always revalidate: browsers must not reuse a cached (broken) sitemap.
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   res.type('application/xml').send(xml);
 });
 
