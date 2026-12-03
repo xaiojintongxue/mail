@@ -228,13 +228,16 @@ app.use((err, req, res, next) => {
 
 function cleanup() {
   const period = getSetting('inactivity_period') || '1y';
-  const months = { '6m': 6, '1y': 12, '2y': 24, '3y': 36 }[period] || 12;
-  const cutoff = new Date(Date.now() - months * 30 * 86400000).toISOString();
-  const stale = db.prepare("SELECT id,email FROM users WHERE COALESCE(last_login_at,created_at) < ?").all(cutoff);
-  for (const u of stale) {
-    db.prepare('DELETE FROM users WHERE id=?').run(u.id);
-    db.prepare('DELETE FROM sessions WHERE kind=? AND ref_id=?').run('user', u.id);
-    log('info', 'retention', 'Inactive user removed', { user_id: u.id, email: u.email }, '', 'system', 0);
+  // 'never' keeps accounts indefinitely; only expired sessions are still pruned.
+  if (period !== 'never') {
+    const months = { '6m': 6, '1y': 12, '2y': 24, '3y': 36 }[period] || 12;
+    const cutoff = new Date(Date.now() - months * 30 * 86400000).toISOString();
+    const stale = db.prepare("SELECT id,email FROM users WHERE COALESCE(last_login_at,created_at) < ?").all(cutoff);
+    for (const u of stale) {
+      db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+      db.prepare('DELETE FROM sessions WHERE kind=? AND ref_id=?').run('user', u.id);
+      log('info', 'retention', 'Inactive user removed', { user_id: u.id, email: u.email }, '', 'system', 0);
+    }
   }
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Math.floor(Date.now() / 1000));
 }

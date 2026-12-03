@@ -212,7 +212,8 @@ const PERIOD_LABELS = {
   '6m': { en: '6 months', zh: '6 个月', nl: '6 maanden', de: '6 Monate', fr: '6 mois' },
   '1y': { en: '1 year', zh: '1 年', nl: '1 jaar', de: '1 Jahr', fr: '1 an' },
   '2y': { en: '2 years', zh: '2 年', nl: '2 jaar', de: '2 Jahre', fr: '2 ans' },
-  '3y': { en: '3 years', zh: '3 年', nl: '3 jaar', de: '3 Jahre', fr: '3 ans' }
+  '3y': { en: '3 years', zh: '3 年', nl: '3 jaar', de: '3 Jahre', fr: '3 ans' },
+  'never': { en: 'forever', zh: '永久', nl: 'voor altijd', de: 'dauerhaft', fr: 'pour toujours' }
 };
 function periodLabel(period, lang) {
   const entry = PERIOD_LABELS[period] || PERIOD_LABELS['1y'];

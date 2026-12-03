@@ -23,7 +23,7 @@
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Account retention</h2></div>
   <label>Delete inactive customer accounts after<select name="inactivity_period">
-    <% [['6m','6 months'],['1y','1 year (default)'],['2y','2 years'],['3y','3 years']].forEach(([v,l]) => { %><option value="<%= v %>" <%= settings.inactivity_period === v ? 'selected' : '' %>><%= l %></option><% }) %>
+    <% [['6m','6 months'],['1y','1 year (default)'],['2y','2 years'],['3y','3 years'],['never','Never (keep forever)']].forEach(([v,l]) => { %><option value="<%= v %>" <%= settings.inactivity_period === v ? 'selected' : '' %>><%= l %></option><% }) %>
   </select></label>
   <p class="muted small">This value is shown on the login page and in each customer's profile. Cleanup runs once per day.</p>
 </section>

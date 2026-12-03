@@ -1004,9 +1004,14 @@ router.post('/settings', (req, res) => {
     setSetting(key, String(value).trim());
   }
   const period = getSetting('inactivity_period');
-  const periodText = { '6m': ['6 months','6 个月'], '1y': ['1 year','1 年'], '2y': ['2 years','2 年'], '3y': ['3 years','3 年'] }[period] || ['1 year','1 年'];
-  setSetting('login_notice_en', `Accounts inactive for ${periodText[0]} are deleted automatically.`);
-  setSetting('login_notice_zh', `连续 ${periodText[1]} 未登录的账号将被自动删除。`);
+  if (period === 'never') {
+    setSetting('login_notice_en', 'Your account is kept indefinitely and is never deleted for inactivity.');
+    setSetting('login_notice_zh', '您的账号将被永久保留，不会因长期未登录而被删除。');
+  } else {
+    const periodText = { '6m': ['6 months','6 个月'], '1y': ['1 year','1 年'], '2y': ['2 years','2 年'], '3y': ['3 years','3 年'] }[period] || ['1 year','1 年'];
+    setSetting('login_notice_en', `Accounts inactive for ${periodText[0]} are deleted automatically.`);
+    setSetting('login_notice_zh', `连续 ${periodText[1]} 未登录的账号将被自动删除。`);
+  }
   adminLog(req, 'settings', 'Settings updated', { keys: keys.length });
   setFlash(res, 'success', 'Saved');
   res.redirect('/admin/settings');
