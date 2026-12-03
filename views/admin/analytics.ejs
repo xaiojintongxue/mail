@@ -40,16 +40,24 @@
 
 <% if (widgets.includes('hourdist')) { %>
 <section class="admin-panel"><div class="panel-head"><h2>Visit hour distribution</h2><span class="muted">Hover bars for details</span></div>
+  <% const maxH = Math.max(...data.hourDist.map(h => h.visits), 1); %>
+  <% const totalVisits = data.hourDist.reduce((a, h) => a + h.visits, 0); %>
+  <% if (totalVisits === 0) { %>
+    <div class="chart-empty-note">
+      <span class="chart-empty-icon">📊</span>
+      <p>No visit data for this period yet.<br><small>Visit data appears here once customers start browsing the store.</small></p>
+    </div>
+  <% } else { %>
   <div class="hour-chart" id="hourChart">
-    <% const maxH = Math.max(...data.hourDist.map(h => h.visits), 1); %>
     <% data.hourDist.forEach(h => { %>
       <div class="hour-bar-wrap" data-hour="<%= h.hour %>:00" data-visits="<%= h.visits %>">
-        <div class="hour-bar" style="height:<%= Math.max(4, Math.round((h.visits / maxH) * 100)) %>%"></div>
+        <div class="hour-bar" style="height:<%= h.visits > 0 ? Math.max(8, Math.round((h.visits / maxH) * 100)) : 2 %>%"></div>
         <small><%= h.hour %></small>
       </div>
     <% }) %>
   </div>
   <div class="chart-tooltip" id="hourTooltip" aria-hidden="true"></div>
+  <% } %>
 </section>
 <% } %>
 

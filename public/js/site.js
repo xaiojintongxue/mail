@@ -320,4 +320,35 @@
     updateBadge();
     renderCart();
   }).catch(function () { renderCart(); });
+
+  // ── Page-load progress bar: visible feedback on refresh / navigation ──
+  (function initPageProgress() {
+    var bar = document.getElementById('pageProgress');
+    if (!bar) return;
+    var t;
+    function start() {
+      bar.className = 'page-progress active';
+      bar.style.width = '0';
+      var w = 0;
+      clearInterval(t);
+      t = setInterval(function () {
+        w += Math.random() * 18 + 6;
+        if (w >= 90) { w = 90; clearInterval(t); }
+        bar.style.width = w + '%';
+      }, 160);
+    }
+    function finish() {
+      clearInterval(t);
+      bar.style.width = '100%';
+      bar.className = 'page-progress done';
+      setTimeout(function () { bar.style.width = '0'; bar.className = 'page-progress'; }, 450);
+    }
+    start();
+    window.addEventListener('load', function () { setTimeout(finish, 150); });
+    // Also show feedback on any same-origin navigation (link clicks)
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a');
+      if (a && a.href && a.href.indexOf(window.location.origin) === 0 && !a.target) start();
+    });
+  })();
 })();

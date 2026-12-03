@@ -387,3 +387,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#c04b4b!im
 .sitemap-note{font-size:.8rem;margin-top:8px}
 @media(max-width:768px){.sitemap-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.sitemap-cols{grid-template-columns:1fr}}
+
+/* Page-load progress bar (visible feedback on refresh/navigation) */
+.page-progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#2f6b5a,#4c9a7f,#c97b4a);z-index:9999;opacity:0;transition:opacity .2s,width .25s ease}
+.page-progress.active{opacity:1}
+.page-progress.done{width:100%;opacity:0;transition:opacity .4s,width .3s ease}

@@ -167,6 +167,9 @@ td pre{font-size:.7rem;background:#f6f7f5;padding:8px;border-radius:6px;white-sp
 .chart-tooltip strong{display:block;font-size:.95rem;font-variant-numeric:tabular-nums}
 .chart-tooltip span{color:#b9c9c0;font-size:.68rem}
 .chart-empty{display:grid;place-items:center;height:100%;color:var(--soft);font-size:.85rem}
+.chart-empty-note{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:40px 16px;text-align:center;color:var(--soft);font-size:.88rem}
+.chart-empty-note .chart-empty-icon{font-size:2rem}
+.chart-empty-note small{color:#9aa8a0;font-size:.76rem}
 .line-items{display:grid;gap:10px;margin-bottom:14px}
 .line-item{display:flex;align-items:center;gap:10px}
 .line-item img{width:44px;height:44px;object-fit:cover;border-radius:7px;background:#f0f2ef}
@@ -272,3 +275,8 @@ td pre{font-size:.7rem;background:#f6f7f5;padding:8px;border-radius:6px;white-sp
 .recon-refunds li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:.85rem}
 
 .field-error{color:#b04343;font-size:.8rem;margin-top:4px;font-weight:600}
+
+/* Page-load progress bar */
+.page-progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#2f6b5a,#4c9a7f,#c97b4a);z-index:9999;opacity:0;transition:opacity .2s,width .25s ease}
+.page-progress.active{opacity:1}
+.page-progress.done{width:100%;opacity:0;transition:opacity .4s,width .3s ease}
