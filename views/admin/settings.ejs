@@ -29,15 +29,25 @@
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Payments</h2></div>
   <div class="form-grid">
-    <label>Provider<select name="payment_provider"><option value="stripe" <%= settings.payment_provider === 'stripe' ? 'selected' : '' %>>Stripe</option><option value="paypal" <%= settings.payment_provider === 'paypal' ? 'selected' : '' %>>PayPal</option><option value="worldfirst" <%= settings.payment_provider === 'worldfirst' ? 'selected' : '' %>>WorldFirst (万里汇)</option><option value="waffopancake" <%= settings.payment_provider === 'waffopancake' ? 'selected' : '' %>>WaffoPancake</option></select></label>
+    <input type="hidden" name="pay_stripe_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_stripe_enabled" value="1" <%= settings.pay_stripe_enabled === '1' ? 'checked' : '' %>> 启用 Stripe</label>
     <label>Stripe mode<select name="stripe_mode"><option value="test" <%= settings.stripe_mode === 'test' ? 'selected' : '' %>>Test</option><option value="live" <%= settings.stripe_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
     <label class="full">Stripe secret key<input type="password" autocomplete="off" name="stripe_secret_key" value="<%= settings.stripe_secret_key %>" placeholder="sk_test_..."></label>
     <label class="full">Stripe webhook secret<input type="password" autocomplete="off" name="stripe_webhook_secret" value="<%= settings.stripe_webhook_secret %>" placeholder="whsec_..."></label>
+
+    <input type="hidden" name="pay_paypal_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_paypal_enabled" value="1" <%= settings.pay_paypal_enabled === '1' ? 'checked' : '' %>> 启用 PayPal</label>
     <label>PayPal mode<select name="paypal_mode"><option value="sandbox" <%= settings.paypal_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option><option value="live" <%= settings.paypal_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
-    <label>PayPal client ID<input name="paypal_client_id" value="<%= settings.paypal_client_id %>"></label>
+    <label class="full">PayPal client ID<input name="paypal_client_id" value="<%= settings.paypal_client_id %>"></label>
     <label class="full">PayPal client secret<input type="password" autocomplete="off" name="paypal_client_secret" value="<%= settings.paypal_client_secret %>"></label>
+
+    <input type="hidden" name="pay_worldfirst_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_worldfirst_enabled" value="1" <%= settings.pay_worldfirst_enabled === '1' ? 'checked' : '' %>> 启用 WorldFirst (万里汇)</label>
     <label class="full">WorldFirst payment URL<input name="worldfirst_payment_url" value="<%= settings.worldfirst_payment_url %>" placeholder="https://pay.worldfirst.com/..."></label>
     <label class="full">WorldFirst secret key<input type="password" autocomplete="off" name="worldfirst_secret_key" value="<%= settings.worldfirst_secret_key %>" placeholder="wf_secret_..."></label>
+
+    <input type="hidden" name="pay_waffopancake_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_waffopancake_enabled" value="1" <%= settings.pay_waffopancake_enabled === '1' ? 'checked' : '' %>> 启用 WaffoPancake</label>
     <label class="full">WaffoPancake payment URL<input name="waffopancake_payment_url" value="<%= settings.waffopancake_payment_url %>" placeholder="https://pay.waffopancake.com/..."></label>
     <label class="full">WaffoPancake merchant token<input type="password" autocomplete="off" name="waffopancake_token" value="<%= settings.waffopancake_token %>" placeholder="wp_token_..."></label>
   </div>

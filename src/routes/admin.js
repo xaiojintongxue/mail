@@ -992,6 +992,7 @@ router.get('/settings', (req, res) => {
 router.post('/settings', (req, res) => {
   const keys = ['site_name_en','site_name_zh','site_name_nl','site_name_de','site_name_fr','site_tagline_en','site_tagline_zh','site_tagline_nl','site_tagline_de','site_tagline_fr','site_base_url','currency','inactivity_period',
     'admin_email_en','admin_email_zh','shipping_flat_cents','free_shipping_threshold_cents','payment_provider','stripe_mode',
+    'pay_stripe_enabled','pay_paypal_enabled','pay_worldfirst_enabled','pay_waffopancake_enabled',
     'stripe_secret_key','stripe_webhook_secret','paypal_mode','paypal_client_id','paypal_client_secret',
     'worldfirst_payment_url','worldfirst_secret_key','waffopancake_payment_url','waffopancake_token',
     'pay_alipay_enabled','pay_alipay_url','pay_alipay_key','pay_wechat_enabled','pay_wechat_url','pay_wechat_key','pay_card_enabled','pay_card_url','pay_card_key',

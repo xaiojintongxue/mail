@@ -24,10 +24,11 @@
           <div class="pay-methods">
             <span class="pay-methods-label"><%= t('pay_method') %></span>
             <div class="pay-methods-options">
+              <% const methodLabels = { stripe: t('pay_stripe'), paypal: t('pay_paypal'), worldfirst: t('pay_worldfirst'), waffopancake: t('pay_waffopancake'), alipay: t('pay_alipay'), wechat: t('pay_wechat'), card: t('pay_card') }; %>
               <% payMethods.forEach(m => { %>
               <label class="pay-method-option">
                 <input type="radio" name="method" value="<%= m %>" <%= m === payMethods[0] ? 'checked' : '' %>>
-                <span><%= ({alipay: t('pay_alipay'), wechat: t('pay_wechat'), card: t('pay_card')})[m] %></span>
+                <span><%= methodLabels[m] || m %></span>
               </label>
               <% }) %>
             </div>

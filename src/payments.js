@@ -202,9 +202,18 @@ function thirdPartyDefs() {
   ];
 }
 function enabledPaymentMethods() {
-  return thirdPartyDefs()
-    .filter(d => getSetting(d.enabled) === '1' && getSetting(d.url) && getSetting(d.secret))
-    .map(d => d.key);
+  const methods = [];
+  // Built-in gateways: enabled + configured (Stripe needs a secret key; PayPal
+  // needs client id/secret; WorldFirst/WaffoPancake need URL + key/token).
+  if (getSetting('pay_stripe_enabled') === '1' && getSetting('stripe_secret_key')) methods.push('stripe');
+  if (getSetting('pay_paypal_enabled') === '1' && getSetting('paypal_client_id') && getSetting('paypal_client_secret')) methods.push('paypal');
+  if (getSetting('pay_worldfirst_enabled') === '1' && getSetting('worldfirst_payment_url') && getSetting('worldfirst_secret_key')) methods.push('worldfirst');
+  if (getSetting('pay_waffopancake_enabled') === '1' && getSetting('waffopancake_payment_url') && getSetting('waffopancake_token')) methods.push('waffopancake');
+  // Third-party cashier methods.
+  for (const d of thirdPartyDefs()) {
+    if (getSetting(d.enabled) === '1' && getSetting(d.url) && getSetting(d.secret)) methods.push(d.key);
+  }
+  return methods;
 }
 async function thirdPartyCheckout(order, req, method) {
   const def = thirdPartyDefs().find(d => d.key === method);

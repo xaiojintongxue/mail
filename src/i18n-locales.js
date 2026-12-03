@@ -93,7 +93,7 @@ const nl = {
   upgrade_hint: 'U hoeft niets te doen. De winkel komt automatisch terug.',
   support_email: 'Uw e-mailadres',
   trust_payments: 'Veilige betalingen', trust_shipping: 'Traceerbare verzending', trust_verified: 'Geverifieerde winkel',
-  trust_secure: 'SSL-beveiligd afrekenen', trust_footer_note: 'Uw betaling is beschermd met industriestandaard versleuteling.', pay_card: 'Kaart', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Betaalmethode'
+  trust_secure: 'SSL-beveiligd afrekenen', trust_footer_note: 'Uw betaling is beschermd met industriestandaard versleuteling.', pay_card: 'Kaart', pay_stripe: 'Creditcard (Stripe)', pay_paypal: 'PayPal', pay_worldfirst: 'WorldFirst', pay_waffopancake: 'WaffoPancake', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Betaalmethode'
 };
 
 const de = {
@@ -186,7 +186,7 @@ const de = {
   upgrade_hint: 'Sie müssen nichts tun. Der Shop wird automatisch wieder verfügbar sein.',
   support_email: 'Ihre E-Mail-Adresse',
   trust_payments: 'Sichere Zahlungen', trust_shipping: 'Versand mit Sendungsverfolgung', trust_verified: 'Verifizierter Shop',
-  trust_secure: 'SSL-gesicherte Kasse', trust_footer_note: 'Ihre Zahlung ist mit branchenüblicher Verschlüsselung geschützt.', pay_card: 'Karte', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Zahlungsart'
+  trust_secure: 'SSL-gesicherte Kasse', trust_footer_note: 'Ihre Zahlung ist mit branchenüblicher Verschlüsselung geschützt.', pay_card: 'Karte', pay_stripe: 'Kreditkarte (Stripe)', pay_paypal: 'PayPal', pay_worldfirst: 'WorldFirst', pay_waffopancake: 'WaffoPancake', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Zahlungsart'
 };
 
 const fr = {
@@ -279,7 +279,7 @@ const fr = {
   upgrade_hint: 'Vous n’avez rien à faire. La boutique reviendra automatiquement.',
   support_email: 'Votre adresse e-mail',
   trust_payments: 'Paiements sécurisés', trust_shipping: 'Livraison suivie', trust_verified: 'Boutique vérifiée',
-  trust_secure: 'Paiement sécurisé par SSL', trust_footer_note: 'Votre paiement est protégé par un chiffrement de norme industrielle.', pay_card: 'Carte', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Moyen de paiement'
+  trust_secure: 'Paiement sécurisé par SSL', trust_footer_note: 'Votre paiement est protégé par un chiffrement de norme industrielle.', pay_card: 'Carte', pay_stripe: 'Carte bancaire (Stripe)', pay_paypal: 'PayPal', pay_worldfirst: 'WorldFirst', pay_waffopancake: 'WaffoPancake', pay_wechat: 'WeChat Pay', pay_alipay: 'Alipay', pay_method: 'Moyen de paiement'
 };
 
 module.exports = { nl, de, fr };

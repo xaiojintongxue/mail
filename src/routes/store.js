@@ -214,8 +214,10 @@ router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
         const image = parseJson(i.product.images_json, [])[0] || '';
         insertItem.run(id, i.product.id, i.product.name_en, i.product.name_zh, effectivePrice(i.product), i.qty, image);
       }
+      const chosenMethod = String(req.body.method || '').trim();
+      const initProvider = chosenMethod || getSetting('payment_provider') || 'stripe';
       const payInfo = db.prepare("INSERT INTO payments (order_id,provider,intent_id,amount_cents,currency,status,mode,created_at,updated_at) VALUES (?,?,'',?,?,'created','',?,?)")
-        .run(id, getSetting('payment_provider') === 'paypal' ? 'paypal' : 'stripe', subtotal + shipping, getSetting('currency'), utcNow(), utcNow());
+        .run(id, initProvider, subtotal + shipping, getSetting('currency'), utcNow(), utcNow());
       db.prepare('UPDATE orders SET payment_id=? WHERE id=?').run(Number(payInfo.lastInsertRowid), id);
       // Reserve stock atomically; any shortage rolls the whole order back.
       reserveStock(id);
