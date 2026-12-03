@@ -168,13 +168,15 @@ app.get('/robots.txt', (req, res) => {
 });
 app.get('/sitemap.xml', (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
+  // XML requires &, <, >, " to be escaped; category URLs contain '?' and '&'.
+  const xmlEscape = (s) => String(s).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
   const products = db.prepare("SELECT slug,updated_at FROM products WHERE status='active'").all();
   const cats = db.prepare("SELECT slug FROM categories WHERE active=1").all();
   const urls = ['/', '/shop'].concat(products.map(p => '/product/' + p.slug), cats.map(c => '/shop?category=' + c.slug));
   const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">` +
     urls.map(u => {
-      const loc = base + u;
-      const sep = u.includes('?') ? '&' : '?';
+      const loc = xmlEscape(base + u);
+      const sep = u.includes('?') ? '&amp;' : '?';
       return `<url><loc>${loc}</loc><xhtml:link rel="alternate" hreflang="en" href="${loc}${sep}lang=en"/><xhtml:link rel="alternate" hreflang="zh" href="${loc}${sep}lang=zh"/><changefreq>weekly</changefreq></url>`;
     }).join('') + '</urlset>';
   res.type('application/xml').send(xml);
