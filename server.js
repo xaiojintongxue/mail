@@ -174,7 +174,7 @@ app.get('/sitemap.xml', (req, res) => {
   const cats = db.prepare("SELECT slug FROM categories WHERE active=1").all();
   const urls = ['/', '/shop'].concat(products.map(p => '/product/' + p.slug), cats.map(c => '/shop?category=' + c.slug));
   const siteLangs = ['en', 'zh', 'nl', 'de', 'fr'];
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
     urls.map(u => {
       const loc = xmlEscape(base + u);
       const sep = u.includes('?') ? '&amp;' : '?';
@@ -184,6 +184,21 @@ app.get('/sitemap.xml', (req, res) => {
   // Always revalidate: browsers must not reuse a cached (broken) sitemap.
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   res.type('application/xml').send(xml);
+});
+
+// Human-friendly sitemap page (plain HTML, no XSLT). The footer links here
+// instead of the raw XML, so visitors never see the browser's XML view.
+app.get('/sitemap', (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  const products = db.prepare("SELECT slug FROM products WHERE status='active' ORDER BY id DESC").all();
+  const cats = db.prepare("SELECT slug,name_en FROM categories WHERE active=1 ORDER BY sort_order").all();
+  const siteLangs = ['en', 'zh', 'nl', 'de', 'fr'];
+  const langNames = { en: 'English', zh: '中文', nl: 'Nederlands', de: 'Deutsch', fr: 'Français' };
+  res.render('sitemap', {
+    pageTitle: req.t('sitemap'),
+    pageDescription: req.t('sitemap'),
+    base, products, cats, siteLangs, langNames
+  });
 });
 
 app.use((req, res) => {

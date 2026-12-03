@@ -1,0 +1,42 @@
+<%- include('partials/site-head') %>
+<main class="container section">
+  <div class="sitemap-head">
+    <span class="eyebrow"><%= t('sitemap') %></span>
+    <h1><%= t('sitemap') %></h1>
+    <p class="muted"><%= t('footer_about') %></p>
+  </div>
+
+  <section class="sitemap-section">
+    <h2><%= t('nav_home') %> &amp; <%= t('nav_shop') %></h2>
+    <ul class="sitemap-list">
+      <li><a href="/"><%= t('nav_home') %></a></li>
+      <li><a href="/shop"><%= t('nav_shop') %></a></li>
+      <li><a href="/cart"><%= t('nav_cart') %></a></li>
+      <li><a href="/login"><%= t('login') %></a></li>
+      <li><a href="/register"><%= t('register') %></a></li>
+    </ul>
+  </section>
+
+  <% if (cats.length) { %>
+  <section class="sitemap-section">
+    <h2><%= t('filter_all') %></h2>
+    <ul class="sitemap-list sitemap-cols">
+      <% cats.forEach(c => { %>
+      <li><a href="/shop?category=<%= c.slug %>"><%= lang === 'zh' ? (c.name_zh || c.name_en) : c.name_en %></a></li>
+      <% }) %>
+    </ul>
+  </section>
+  <% } %>
+
+  <section class="sitemap-section">
+    <h2><%= t('all_products') %> <span class="muted">(<%= products.length %>)</span></h2>
+    <ul class="sitemap-list sitemap-cols">
+      <% products.forEach(p => { %>
+      <li><a href="/product/<%= p.slug %>"><%= p.slug.replace(/-/g, ' ') %></a></li>
+      <% }) %>
+    </ul>
+  </section>
+
+  <p class="muted sitemap-note"><%= t('sitemap') %> · <a href="/sitemap.xml">XML</a></p>
+</main>
+<%- include('partials/site-foot') %>
