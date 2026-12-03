@@ -173,11 +173,11 @@ app.get('/sitemap.xml', (req, res) => {
   const products = db.prepare("SELECT slug,updated_at FROM products WHERE status='active'").all();
   const cats = db.prepare("SELECT slug FROM categories WHERE active=1").all();
   const urls = ['/', '/shop'].concat(products.map(p => '/product/' + p.slug), cats.map(c => '/shop?category=' + c.slug));
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">` +
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
     urls.map(u => {
       const loc = xmlEscape(base + u);
       const sep = u.includes('?') ? '&amp;' : '?';
-      return `<url><loc>${loc}</loc><xhtml:link rel="alternate" hreflang="en" href="${loc}${sep}lang=en"/><xhtml:link rel="alternate" hreflang="zh" href="${loc}${sep}lang=zh"/><changefreq>weekly</changefreq></url>`;
+      return `  <url>\n    <loc>${loc}</loc>\n    <xhtml:link rel="alternate" hreflang="en" href="${loc}${sep}lang=en"/>\n    <xhtml:link rel="alternate" hreflang="zh" href="${loc}${sep}lang=zh"/>\n    <changefreq>weekly</changefreq>\n  </url>\n`;
     }).join('') + '</urlset>';
   // Always revalidate: browsers must not reuse a cached (broken) sitemap.
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');

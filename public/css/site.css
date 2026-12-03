@@ -243,8 +243,39 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--in
 .flow-steps span.rejected{background:#fbeaea;color:var(--danger);font-weight:700}
 .chip{display:inline-block;padding:6px 10px;background:#eef3ef;border-radius:999px;margin:0 6px 6px 0;font-size:.82rem}
 
+/* Trust strip: payment / shipping / security badges */
+.trust-strip{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:22px 0;margin-top:80px}
+.trust-heading{text-align:center;font-size:.76rem;color:var(--soft);letter-spacing:.06em;margin-bottom:16px}
+.trust-row{display:flex;align-items:center;justify-content:center;gap:20px;flex-wrap:wrap}
+.trust-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+.trust-divider{width:1px;height:30px;background:var(--line)}
+.trust-logo{display:inline-flex;align-items:center;justify-content:center;height:34px;min-width:56px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:#fff;line-height:1;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.trust-logo b{font-size:.95rem;letter-spacing:-.02em}
+.trust-logo small{font-size:.5rem;letter-spacing:.1em}
+.logo-maestro b{color:#eb001b;font-weight:800;font-style:italic}
+.logo-mastercard{gap:-6px}
+.logo-mastercard i{display:inline-block;width:18px;height:18px;border-radius:50%}
+.logo-mastercard i:first-child{background:#eb001b}
+.logo-mastercard i:last-child{background:#f79e1b;margin-left:-7px;opacity:.9}
+.logo-visa b{color:#1a1f71;font-weight:800;font-style:italic;font-size:1.05rem}
+.logo-paypal b{color:#003087;font-weight:800;font-style:italic}
+.logo-paypal b::first-letter{color:#009cde}
+.logo-dhl{background:#ffcc00;border-color:#ffcc00;flex-direction:column;gap:0;height:38px}
+.logo-dhl b{color:#d40511;font-weight:900;font-size:1rem;letter-spacing:-.05em}
+.logo-dhl small{color:#d40511;font-weight:700}
+.logo-postnl b{color:#e2001a;font-weight:900;font-style:italic}
+.logo-ups{background:#4a2c1a;border-color:#4a2c1a}
+.logo-ups b{color:#ffb500;font-weight:900;letter-spacing:.02em}
+.trust-badge{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 11px;border-radius:5px;border:1px solid var(--line);font-size:.72rem;font-weight:800;letter-spacing:.03em;background:#f7faf8}
+.trust-badge small{font-size:.55rem;font-weight:700;letter-spacing:.08em;opacity:.8}
+.badge-ssl{color:#2f6b5a;border-color:#bfd6cb}
+.badge-verified{color:#8a5aa8;border-color:#dcc4e8}
+.badge-safe{color:#b5651d;border-color:#e8cfb0}
+.badge-lock,.badge-check,.badge-shield{font-size:.85rem}
+@media(max-width:768px){.trust-strip{margin-top:56px;padding:16px 0}.trust-row{gap:12px}.trust-logo,.trust-badge{height:30px;min-width:50px;padding:0 8px}.trust-divider{display:none}}
+
 /* footer */
-.site-footer{background:var(--ink);color:#e8eee9;margin-top:80px;padding:52px 0 22px}
+.site-footer{background:var(--ink);color:#e8eee9;margin-top:0;padding:52px 0 22px}
 .footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:40px}
 .footer-brand{display:flex;align-items:center;gap:10px;font-family:'Fraunces',serif;font-size:1.2rem;margin-bottom:10px}
 .site-footer .brand-mark{background:#3f6d5d}

@@ -1,3 +1,32 @@
+<section class="trust-strip" aria-label="<%= t('trust_secure') %>">
+  <div class="container">
+    <div class="trust-heading"><%= t('trust_footer_note') %></div>
+    <div class="trust-row">
+      <!-- Payment methods -->
+      <div class="trust-group" role="group" aria-label="<%= t('trust_payments') %>">
+        <span class="trust-logo logo-maestro" title="Maestro"><b>maestro</b></span>
+        <span class="trust-logo logo-mastercard" title="MasterCard"><i></i><i></i></span>
+        <span class="trust-logo logo-visa" title="VISA"><b>VISA</b></span>
+        <span class="trust-logo logo-paypal" title="PayPal"><b>PayPal</b></span>
+      </div>
+      <span class="trust-divider"></span>
+      <!-- Shipping partners -->
+      <div class="trust-group" role="group" aria-label="<%= t('trust_shipping') %>">
+        <span class="trust-logo logo-dhl" title="DHL Express"><b>DHL</b><small>EXPRESS</small></span>
+        <span class="trust-logo logo-postnl" title="PostNL"><b>PostNL</b></span>
+        <span class="trust-logo logo-ups" title="UPS"><b>UPS</b></span>
+      </div>
+      <span class="trust-divider"></span>
+      <!-- Trust / security badges -->
+      <div class="trust-group" role="group" aria-label="<%= t('trust_verified') %>">
+        <span class="trust-badge badge-ssl" title="<%= t('trust_secure') %>"><span class="badge-lock">🔒</span> SSL <small>SECURE</small></span>
+        <span class="trust-badge badge-verified" title="<%= t('trust_verified') %>"><span class="badge-check">✓</span> VERIFIED</span>
+        <span class="trust-badge badge-safe" title="Safe shopping"><span class="badge-shield">◆</span> SAFE SHOPPING</span>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer class="site-footer">
   <div class="container footer-grid">
     <div>

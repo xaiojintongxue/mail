@@ -91,7 +91,9 @@ const dict = {
     tracking_unavailable: 'Tracking provider unavailable; check carrier site',
     upgrade_title: 'We will be right back', upgrade_desc: 'Our store is being upgraded for a faster, safer experience. Please try again shortly.',
     upgrade_hint: 'No action is needed from you. The store will return automatically.',
-    support_email: 'Your email address'
+    support_email: 'Your email address',
+    trust_payments: 'Secure payments', trust_shipping: 'Tracked shipping', trust_verified: 'Verified store',
+    trust_secure: 'SSL secured checkout', trust_footer_note: 'Your payment is protected with industry-standard encryption.'
   },
   zh: {
     nav_home: '首页', nav_shop: '全部商品', nav_cart: '购物车', nav_account: '个人中心', nav_admin: '后台管理',
@@ -181,7 +183,9 @@ const dict = {
     payment_unavailable: '支付服务暂时不可用，您的订单已保存，可稍后在订单页重新支付。',
     upgrade_title: '商城升级中，马上回来', upgrade_desc: '我们正在升级商城，为您带来更快、更安全的体验。请稍后重试。',
     upgrade_hint: '您无需进行任何操作，商城会自动恢复。',
-    support_email: '您的邮箱地址'
+    support_email: '您的邮箱地址',
+    trust_payments: '安全支付', trust_shipping: '全程追踪配送', trust_verified: '认证商家',
+    trust_secure: 'SSL 加密结算', trust_footer_note: '您的支付受行业标准加密保护。'
   }
 };
 
