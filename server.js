@@ -174,7 +174,7 @@ app.get('/sitemap.xml', (req, res) => {
   const cats = db.prepare("SELECT slug FROM categories WHERE active=1").all();
   const urls = ['/', '/shop'].concat(products.map(p => '/product/' + p.slug), cats.map(c => '/shop?category=' + c.slug));
   const siteLangs = ['en', 'zh', 'nl', 'de', 'fr'];
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
     urls.map(u => {
       const loc = xmlEscape(base + u);
       const sep = u.includes('?') ? '&amp;' : '?';
