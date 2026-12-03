@@ -23,7 +23,7 @@
     <div class="panel-head"><h2>Fulfillment</h2></div>
     <form method="post" action="/admin/order/<%= order.id %>/status" class="stack-form admin-form">
       <label>Status<select name="status">
-        <% ['paid','processing','shipped','completed','cancelled','refunded'].forEach(s => { %><option value="<%= s %>" <%= order.status === s ? 'selected' : '' %>><%= statusLabel(s, lang) %></option><% }) %>
+        <% ['paid','processing','shipped','completed','cancelled'].forEach(s => { %><option value="<%= s %>" <%= order.status === s ? 'selected' : '' %>><%= statusLabel(s, lang) %></option><% }) %>
       </select></label>
       <label>Carrier<select name="carrier"><option value="">Select carrier</option><% carriers.forEach(c => { %><option value="<%= c.id %>" <%= order.carrier === c.id ? 'selected' : '' %>><%= c.name %> (<%= c.country %>)</option><% }) %></select></label>
       <label>Tracking number<input name="tracking_no" value="<%= order.tracking_no %>" placeholder="e.g. 00340434160123456789"></label>

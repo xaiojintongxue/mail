@@ -322,3 +322,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--in
   .product-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
   .hero{min-height:600px}
 }
+
+/* Inline field validation errors */
+.field-error{color:#b04343;font-size:.8rem;margin-top:4px;font-weight:600}
+input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#c04b4b!important;box-shadow:0 0 0 2px rgba(192,75,75,.12)}

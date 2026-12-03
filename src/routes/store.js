@@ -6,6 +6,7 @@ const { db, getSetting, setSetting, log, touchStat, touchCategory, touchProductV
 const { requireUser, asyncRoute, parseJson, utcNow, randomOrderNo, setFlash, clientIp } = require('../util');
 const { t, getLang } = require('../i18n');
 const { createCheckout, paypalCapture, markPaid } = require('../payments');
+const { transaction, effectivePrice, reserveStock } = require('../orders');
 const { sendSupportMail } = require('../mail');
 
 const router = express.Router();
@@ -145,16 +146,17 @@ router.post('/api/reviews/:id', requireUser, asyncRoute(async (req, res) => {
   const rating = Math.min(5, Math.max(1, Number(req.body.rating) || 0));
   const body = String(req.body.body || '').trim().slice(0, 2000);
   const title = String(req.body.title || '').trim().slice(0, 120);
-  if (!rating || !body || !title) return res.status(400).json({ error: req.t('fill_required') });
+  if (!rating || !body || !title) return res.status(400).json({ error: req.t('err_review_fields') });
   // Only allow review after order is completed
-  const purchased = db.prepare("SELECT COUNT(*) n FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=? AND o.user_id=? AND o.status='completed'")
-    .get(productId, req.user.id).n;
-  if (!purchased) return res.status(400).json({ error: req.t('review_not_eligible') });
+  const purchasedOrder = db.prepare("SELECT o.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=? AND o.user_id=? AND o.status='completed' ORDER BY o.id DESC LIMIT 1")
+    .get(productId, req.user.id);
+  if (!purchasedOrder) return res.status(400).json({ error: req.t('review_not_eligible') });
   // One review per product per user
   const existing = db.prepare('SELECT id FROM reviews WHERE product_id=? AND user_id=?').get(productId, req.user.id);
   if (existing) return res.status(400).json({ error: req.t('review_already_exists') });
-  db.prepare('INSERT INTO reviews (product_id,user_id,rating,title,body,order_id,created_at) VALUES (?,?,?,?,?,0,?)')
-    .run(productId, req.user.id, rating, title, body, utcNow());
+  // Record the actual order this review belongs to (fallback 0 for legacy rows).
+  db.prepare('INSERT INTO reviews (product_id,user_id,rating,title,body,order_id,created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(productId, req.user.id, rating, title, body, purchasedOrder.id, utcNow());
   log('info', 'review', 'Review submitted', { product_id: productId, rating }, clientIp(req), 'user', req.user.id);
   setFlash(res, 'success', req.t('review_created') + ' ' + req.t('review_pending_note'));
   res.json({ ok: true });
@@ -170,7 +172,7 @@ router.get('/upgrade', (req, res) => {
 
 router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
   const rawItems = Array.isArray(req.body.items) ? req.body.items : parseJson(req.body.items, []);
-  if (!rawItems.length) { setFlash(res, 'error', req.t('cart_empty')); return res.redirect('/cart'); }
+  if (!rawItems.length) { setFlash(res, 'error', req.t('err_cart_empty')); return res.redirect('/cart'); }
   const items = [];
   for (const raw of rawItems) {
     const product = db.prepare("SELECT * FROM products WHERE id=? AND status='active'").get(Number(raw.id));
@@ -179,10 +181,7 @@ router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
     if (product.stock < qty) { setFlash(res, 'error', req.t('stock_short')); return res.redirect('/cart'); }
     items.push({ product, qty });
   }
-  const subtotal = items.reduce((a, i) => {
-    const price = i.product.flash_active && i.product.flash_price_cents ? i.product.flash_price_cents : i.product.price_cents;
-    return a + price * i.qty;
-  }, 0);
+  const subtotal = items.reduce((a, i) => a + effectivePrice(i.product) * i.qty, 0);
   const threshold = Number(getSetting('free_shipping_threshold_cents')) || 8000;
   const shipping = subtotal >= threshold ? 0 : Number(getSetting('shipping_flat_cents')) || 490;
   const address = {
@@ -193,26 +192,41 @@ router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
     country: String(req.body.country || '').trim(),
     phone: String(req.body.phone || req.user.phone || '').trim()
   };
-  if (!address.name || !address.address || !address.city || !address.postal || !address.country) {
-    setFlash(res, 'error', req.t('fill_required')); return res.redirect('/cart');
-  }
+  if (!address.name) { setFlash(res, 'error', req.t('err_name_required')); return res.redirect('/cart'); }
+  if (!address.address) { setFlash(res, 'error', req.t('err_address_required')); return res.redirect('/cart'); }
+  if (!address.city) { setFlash(res, 'error', req.t('err_city_required')); return res.redirect('/cart'); }
+  if (!address.postal) { setFlash(res, 'error', req.t('err_postal_required')); return res.redirect('/cart'); }
+  if (!address.country) { setFlash(res, 'error', req.t('err_country_required')); return res.redirect('/cart'); }
   const orderNo = randomOrderNo();
   const note = String(req.body.note || '').slice(0, 1000);
-  const info = db.prepare(`INSERT INTO orders (order_no,user_id,email,status,subtotal_cents,shipping_cents,total_cents,currency,
-    shipping_name,shipping_address,shipping_city,shipping_postal,shipping_country,shipping_phone,note,created_at)
-    VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(orderNo, req.user.id, req.user.email, subtotal, shipping, subtotal + shipping, getSetting('currency') || 'EUR',
-      address.name, address.address, address.city, address.postal, address.country, address.phone, note, utcNow());
-  const orderId = Number(info.lastInsertRowid);
-  const insertItem = db.prepare('INSERT INTO order_items (order_id,product_id,name_en,name_zh,price_cents,qty,image) VALUES (?,?,?,?,?,?,?)');
-  for (const i of items) {
-    const price = i.product.flash_active && i.product.flash_price_cents ? i.product.flash_price_cents : i.product.price_cents;
-    const image = parseJson(i.product.images_json, [])[0] || '';
-    insertItem.run(orderId, i.product.id, i.product.name_en, i.product.name_zh, price, i.qty, image);
+  let orderId;
+  try {
+    orderId = transaction(() => {
+      const info = db.prepare(`INSERT INTO orders (order_no,user_id,email,status,subtotal_cents,shipping_cents,total_cents,currency,
+        shipping_name,shipping_address,shipping_city,shipping_postal,shipping_country,shipping_phone,note,created_at)
+        VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(orderNo, req.user.id, req.user.email, subtotal, shipping, subtotal + shipping, getSetting('currency') || 'EUR',
+          address.name, address.address, address.city, address.postal, address.country, address.phone, note, utcNow());
+      const id = Number(info.lastInsertRowid);
+      const insertItem = db.prepare('INSERT INTO order_items (order_id,product_id,name_en,name_zh,price_cents,qty,image) VALUES (?,?,?,?,?,?,?)');
+      for (const i of items) {
+        const image = parseJson(i.product.images_json, [])[0] || '';
+        insertItem.run(id, i.product.id, i.product.name_en, i.product.name_zh, effectivePrice(i.product), i.qty, image);
+      }
+      const payInfo = db.prepare("INSERT INTO payments (order_id,provider,intent_id,amount_cents,currency,status,mode,created_at,updated_at) VALUES (?,?,'',?,?,'created','',?,?)")
+        .run(id, getSetting('payment_provider') === 'paypal' ? 'paypal' : 'stripe', subtotal + shipping, getSetting('currency'), utcNow(), utcNow());
+      db.prepare('UPDATE orders SET payment_id=? WHERE id=?').run(Number(payInfo.lastInsertRowid), id);
+      // Reserve stock atomically; any shortage rolls the whole order back.
+      reserveStock(id);
+      return id;
+    });
+  } catch (err) {
+    if (err.code === 'INSUFFICIENT_STOCK') {
+      setFlash(res, 'error', req.t('stock_short'));
+      return res.redirect('/cart');
+    }
+    throw err;
   }
-  const payInfo = db.prepare("INSERT INTO payments (order_id,provider,intent_id,amount_cents,currency,status,mode,created_at,updated_at) VALUES (?,?,'',?,?,'created','',?,?)")
-    .run(orderId, getSetting('payment_provider') === 'paypal' ? 'paypal' : 'stripe', subtotal + shipping, getSetting('currency'), utcNow(), utcNow());
-  db.prepare('UPDATE orders SET payment_id=? WHERE id=?').run(Number(payInfo.lastInsertRowid), orderId);
   touchStat('orders', 1);
   const itemCats = items.map(i => i.product.category_id).filter(Boolean);
   if (itemCats[0]) {
@@ -221,13 +235,21 @@ router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
   }
   log('info', 'order', 'Order created', { order_no: orderNo, total_cents: subtotal + shipping }, clientIp(req), 'user', req.user.id);
   if (String(req.body.pay_now) === '1') {
-    const result = await createCheckout(db.prepare('SELECT * FROM orders WHERE id=?').get(orderId), items, req);
-    if (result.demo) {
-      markPaid(orderNo, 'demo', '', { mode: 'demo' });
-      setFlash(res, 'success', req.t('payment_success'));
-      return res.redirect('/account/orders?checkout=1');
+    try {
+      const result = await createCheckout(db.prepare('SELECT * FROM orders WHERE id=?').get(orderId), items, req);
+      if (result.demo) {
+        markPaid(orderNo, 'demo', '', { mode: 'demo' }, { amountCents: subtotal + shipping, currency: getSetting('currency') || 'EUR' });
+        setFlash(res, 'success', req.t('payment_success'));
+        return res.redirect('/account/orders?checkout=1');
+      }
+      if (result.url) return res.redirect(result.url);
+    } catch (err) {
+      // Payment gateway is unavailable — keep the order as pending and tell the
+      // customer clearly, so they can retry later instead of hitting a 500 page.
+      log('error', 'payment', 'Checkout degraded, order kept pending: ' + err.message, { order_no: orderNo }, clientIp(req), 'user', req.user.id);
+      setFlash(res, 'error', req.t('payment_unavailable'));
+      return res.redirect('/account/order/' + encodeURIComponent(orderNo) + '?checkout=1');
     }
-    if (result.url) return res.redirect(result.url);
   }
   setFlash(res, 'success', req.t('order_created'));
   res.redirect('/account/orders?checkout=1');
@@ -273,7 +295,7 @@ router.get('/api/config', (req, res) => {
 });
 
 router.get('/api/products', (req, res) => {
-  const rows = db.prepare("SELECT id,slug,name_en,name_zh,price_cents,flash_price_cents,flash_active,stock,images_json FROM products WHERE status='active' ORDER BY id DESC LIMIT 200").all();
+  const rows = db.prepare("SELECT id,slug,name_en,name_zh,price_cents,flash_price_cents,flash_active,flash_start,flash_end,stock,images_json FROM products WHERE status='active' ORDER BY id DESC LIMIT 200").all();
   res.json(rows.map(p => ({ ...p, images: parseJson(p.images_json, []) })));
 });
 
@@ -286,7 +308,8 @@ router.post('/api/cart-event', (req, res) => {
 router.post('/api/support', requireUser, supportUpload.single('image'), asyncRoute(async (req, res) => {
   const message = String(req.body.message || '').trim().slice(0, 4000);
   const email = String(req.body.email || req.user.email || '').trim().toLowerCase();
-  if (!message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: req.t('fill_required') });
+  if (!message) return res.status(400).json({ error: req.t('err_support_message') });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: req.t('err_support_email') });
   const imagePath = req.file ? '/uploads/' + path.basename(req.file.filename) : '';
   const info = db.prepare('INSERT INTO support_tickets (user_id,email,message,image,status,created_at) VALUES (?,?,?,?,\'open\',?)')
     .run(req.user.id, email, message, imagePath, utcNow());

@@ -32,7 +32,8 @@ function localEvents(orderId) {
 async function fetchAfterShip(number) {
   const key = getSetting('tracking_api_key');
   const res = await fetch(`https://api.aftership.com/v4/trackings/${encodeURIComponent(number)}`, {
-    headers: { 'aftership-api-key': key }
+    headers: { 'aftership-api-key': key },
+    signal: AbortSignal.timeout(10000)
   });
   const data = await res.json();
   if (!res.ok || data.meta?.code !== 200) throw new Error(data.meta?.message || 'AfterShip lookup failed');
@@ -53,7 +54,8 @@ async function fetch17Track(number, carrierId) {
   const res = await fetch('https://api.17track.net/track/v2.2/gettrackinfo', {
     method: 'POST',
     headers: { '17token': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify([{ number, carrier: carrier.code17 || 0 }])
+    body: JSON.stringify([{ number, carrier: carrier.code17 || 0 }]),
+    signal: AbortSignal.timeout(10000)
   });
   const data = await res.json();
   if (data.code !== 0) throw new Error(data.message || '17TRACK lookup failed');

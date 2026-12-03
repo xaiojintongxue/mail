@@ -4,16 +4,16 @@
   <div class="product-detail">
     <div class="gallery">
       <% if (images.length) { %>
-        <img id="mainImage" src="<%= images[0] %>" alt="<%= nameOf(product, lang) %>">
-        <% if (images.length > 1) { %><div class="thumbs"><% images.forEach((img, i) => { %><img src="<%= img %>" data-src="<%= img %>" class="<%= i === 0 ? 'active' : '' %>" alt=""><% }) %></div><% } %>
+        <img id="mainImage" src="<%= images[0] %>" alt="<%= nameOf(product, lang) %>" fetchpriority="high" decoding="async">
+        <% if (images.length > 1) { %><div class="thumbs"><% images.forEach((img, i) => { %><img src="<%= img %>" data-src="<%= img %>" class="<%= i === 0 ? 'active' : '' %>" alt="" loading="lazy"><% }) %></div><% } %>
       <% } else { %><div class="image-placeholder large"><%= nameOf(product, lang).slice(0, 1) %></div><% } %>
     </div>
     <div class="detail-info">
-      <% if (product.flash_active) { %><span class="eyebrow sale"><%= t('flash_sale') %></span><% } %>
+      <% if (flashOn(product)) { %><span class="eyebrow sale"><%= t('flash_sale') %></span><% } %>
       <h1><%= nameOf(product, lang) %></h1>
       <p class="sku"><%= t('sku') %>: <%= product.sku || ('NS-' + product.id) %></p>
       <div class="price-row big">
-        <strong class="price"><%= money(product.flash_active && product.flash_price_cents ? product.flash_price_cents : product.price_cents) %></strong>
+        <strong class="price"><%= money(flashPrice(product)) %></strong>
         <% if (product.compare_at_cents) { %><del><%= money(product.compare_at_cents) %></del><% } %>
       </div>
       <p class="stock-text <%= product.stock < 5 ? 'low' : '' %>"><%= product.stock > 0 ? (product.stock < 5 ? t('low_stock') + ' ' + product.stock : t('in_stock')) : t('out_of_stock') %></p>

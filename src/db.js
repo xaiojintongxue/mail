@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const catalog = require('./catalog');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const UPLOAD_DIR = path.join(__dirname, '..', 'public', 'uploads');
+const DATA_DIR = process.env.NORTHSTAR_DATA_DIR ? path.resolve(process.env.NORTHSTAR_DATA_DIR) : path.join(__dirname, '..', 'data');
+const UPLOAD_DIR = process.env.NORTHSTAR_UPLOAD_DIR ? path.resolve(process.env.NORTHSTAR_UPLOAD_DIR) : path.join(__dirname, '..', 'public', 'uploads');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -278,6 +278,12 @@ ensureColumn('users', 'country', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'device_info', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('categories', 'description_en', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('categories', 'description_zh', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('orders', 'stock_reserved', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('returns', 'stock_restored_at', 'TEXT');
+ensureColumn('refunds', 'return_id', 'INTEGER');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_refunds_return ON refunds(return_id) WHERE return_id IS NOT NULL');
+// Passwords must never be reversible or visible to administrators. Remove legacy encrypted copies.
+db.prepare("UPDATE users SET password_enc='' WHERE password_enc<>''").run();
 
 const defaultSettings = {
   site_base_url: process.env.SITE_BASE_URL || '',
@@ -294,6 +300,7 @@ const defaultSettings = {
   shipping_flat_cents: '490',
   free_shipping_threshold_cents: '8000',
   payment_provider: 'stripe',
+  demo_payment_enabled: '1',
   stripe_mode: 'test',
   stripe_secret_key: '',
   stripe_webhook_secret: '',
@@ -317,6 +324,11 @@ const defaultSettings = {
   smtp_user: '',
   smtp_password: '',
   smtp_from: '',
+  alert_email: '',
+  monitor_enabled: '1',
+  monitor_cpu_threshold: '85',
+  monitor_mem_threshold: '90',
+  monitor_disk_threshold: '92',
   translation_enabled: '1',
   session_secret: crypto.randomBytes(32).toString('hex'),
   encryption_key: crypto.randomBytes(32).toString('hex')
@@ -335,32 +347,34 @@ function getAllSettings() {
   return Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
 }
 
-function hashPassword(password, salt) {
-  salt = salt || crypto.randomBytes(16).toString('hex');
-  return salt + ':' + crypto.createHash('sha256').update(salt + password).digest('hex');
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return `scrypt$16384$8$1$${salt}$${hash.toString('hex')}`;
+}
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left));
+  const b = Buffer.from(String(right));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 function verifyPassword(password, stored) {
-  if (!stored || !stored.includes(':')) return false;
-  const salt = stored.split(':')[0];
-  return hashPassword(password, salt) === stored;
+  const value = String(stored || '');
+  if (value.startsWith('scrypt$')) {
+    try {
+      const [, n, r, p, salt, expected] = value.split('$');
+      const actual = crypto.scryptSync(String(password), salt, 64, {
+        N: Number(n), r: Number(r), p: Number(p), maxmem: 64 * 1024 * 1024
+      }).toString('hex');
+      return safeEqual(actual, expected);
+    } catch { return false; }
+  }
+  // Backward compatibility with the original salted SHA-256 format.
+  if (!value.includes(':')) return false;
+  const salt = value.split(':')[0];
+  const legacy = salt + ':' + crypto.createHash('sha256').update(salt + String(password)).digest('hex');
+  return safeEqual(legacy, value);
 }
-function encryptText(text) {
-  const key = Buffer.from(getSetting('encryption_key'), 'hex');
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const enc = Buffer.concat([cipher.update(String(text), 'utf8'), cipher.final()]);
-  return ['v1', iv.toString('base64'), cipher.getAuthTag().toString('base64'), enc.toString('base64')].join('.');
-}
-function decryptText(text) {
-  try {
-    const [v, iv, tag, enc] = String(text).split('.');
-    if (v !== 'v1') return '';
-    const key = Buffer.from(getSetting('encryption_key'), 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
-    decipher.setAuthTag(Buffer.from(tag, 'base64'));
-    return Buffer.concat([decipher.update(Buffer.from(enc, 'base64')), decipher.final()]).toString('utf8');
-  } catch { return ''; }
-}
+function passwordNeedsRehash(stored) { return !String(stored || '').startsWith('scrypt$'); }
 
 function log(level, category, message, meta = {}, ip = '', actorType = '', actorId = 0) {
   try {
@@ -419,8 +433,6 @@ function trackVisitor(ip, userId, country, device) {
     if (!exists) db.prepare('INSERT INTO visitor_log (ip,user_id,country,device,visited_at) VALUES (?,?,?,?,?)').run(ip || '', userId || 0, country || '', device || '', new Date().toISOString());
     db.prepare(`INSERT INTO daily_stats (stat_date,visits) VALUES (?,1)
       ON CONFLICT(stat_date) DO UPDATE SET visits=visits+1`).run(today);
-    const uv = db.prepare('SELECT COUNT(DISTINCT ip||\':\'||user_id) n FROM visitor_log WHERE substr(visited_at,1,10)=?').get(today).n;
-    db.prepare('UPDATE daily_stats SET product_views=product_views WHERE stat_date=?').run(today);
   } catch {}
 }
 
@@ -456,6 +468,6 @@ seed();
 
 module.exports = {
   db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings,
-  hashPassword, verifyPassword, encryptText, decryptText, log, touchStat, touchCategory,
+  hashPassword, verifyPassword, passwordNeedsRehash, log, touchStat, touchCategory,
   touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor
 };

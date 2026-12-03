@@ -9,7 +9,10 @@ function transport() {
     host,
     port: Number(getSetting('smtp_port') || 587),
     secure: getSetting('smtp_secure') === '1',
-    auth: getSetting('smtp_user') ? { user: getSetting('smtp_user'), pass: getSetting('smtp_password') } : undefined
+    auth: getSetting('smtp_user') ? { user: getSetting('smtp_user'), pass: getSetting('smtp_password') } : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000
   });
 }
 async function sendSupportMail({ email, message, imagePath }) {
@@ -29,4 +32,22 @@ async function sendSupportMail({ email, message, imagePath }) {
   });
   log('info', 'support', 'Support email sent', { to, email });
 }
-module.exports = { sendSupportMail, transport };
+
+// Send a monitoring/alert email to the admin mailbox. Falls back to the support
+// email when no dedicated alert address is configured.
+async function sendAlertMail(subject, text, html) {
+  const to = getSetting('alert_email') || getSetting('admin_email_en') || getSetting('admin_email_zh');
+  if (!to) throw new Error('No alert email configured');
+  const tx = transport();
+  if (!tx) throw new Error('SMTP is not configured');
+  await tx.sendMail({
+    from: getSetting('smtp_from') || getSetting('smtp_user') || to,
+    to,
+    subject: `[Northstar Alert] ${subject}`,
+    text,
+    html: html || undefined
+  });
+  log('info', 'alert', 'Alert email sent', { to, subject });
+}
+
+module.exports = { sendSupportMail, sendAlertMail, transport };

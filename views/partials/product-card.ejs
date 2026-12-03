@@ -3,12 +3,12 @@
     <% const images = typeof p.images_json === 'string' ? JSON.parse(p.images_json || '[]') : (p.images || []); %>
     <% if (images.length) { %><img src="<%= images[0] %>" alt="<%= lang === 'zh' ? p.name_zh : p.name_en %>" loading="lazy">
     <% } else { %><div class="image-placeholder"><%= (lang === 'zh' ? p.name_zh : p.name_en).slice(0, 1) %></div><% } %>
-    <% if (p.flash_active) { %><span class="sale-tag"><%= t('flash_sale') %></span><% } %>
+    <% if (flashOn(p)) { %><span class="sale-tag"><%= t('flash_sale') %></span><% } %>
   </a>
   <div class="product-body">
     <h3><a href="/product/<%= p.slug %>"><%= lang === 'zh' ? p.name_zh : p.name_en %></a></h3>
     <div class="price-row">
-      <strong class="price"><%= money(p.flash_active && p.flash_price_cents ? p.flash_price_cents : p.price_cents) %></strong>
+      <strong class="price"><%= money(flashPrice(p)) %></strong>
       <% if (p.compare_at_cents) { %><del><%= money(p.compare_at_cents) %></del><% } %>
     </div>
     <div class="card-foot">

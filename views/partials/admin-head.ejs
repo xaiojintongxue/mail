@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title><%= pageTitle %> · Admin</title>
   <link rel="icon" href="/uploads/demo/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/admin.css?v=<%= assetVersion %>">
 </head>
 <body class="admin-body">
 <div class="admin-shell">
@@ -18,6 +18,7 @@
       <span class="nav-group">Commerce</span>
       <% if (adminCan('products')) { %><a href="/admin/products" class="<%= ['products','product','categories'].includes(adminSection) ? 'active' : '' %>">▦ Products & stock</a><% } %>
       <% if (adminCan('orders')) { %><a href="/admin/orders" class="<%= ['orders','order'].includes(adminSection) ? 'active' : '' %>">▤ Orders</a><% } %>
+      <% if (adminCan('orders')) { %><a href="/admin/reconciliation" class="<%= adminSection === 'reconciliation' ? 'active' : '' %>">§ Reconciliation</a><% } %>
       <% if (adminCan('returns')) { %><a href="/admin/returns" class="<%= ['returns','return'].includes(adminSection) ? 'active' : '' %>">↩ Returns</a><% } %>
       <% if (adminCan('content')) { %><a href="/admin/reviews" class="<%= adminSection === 'reviews' ? 'active' : '' %>">★ Reviews</a><% } %>
       <span class="nav-group">Customers</span>

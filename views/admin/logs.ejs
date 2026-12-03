@@ -6,7 +6,7 @@
     <button class="btn btn-ghost btn-sm">Clear logs</button>
   </form>
 </div>
-<span class="muted">Latest 300 entries</span>
+<span class="muted">Latest 300 entries · <a href="/admin/logs/export<%= level || category ? '?' + new URLSearchParams(Object.entries({level, category}).filter(([k,v])=>v)).toString() : '' %>">Export CSV</a></span>
 <section class="admin-panel">
   <form method="get" action="/admin/logs" class="filter-bar">
     <select name="level"><option value="">All levels</option><% ['info','warn','error'].forEach(l => { %><option value="<%= l %>" <%= level === l ? 'selected' : '' %>><%= l %></option><% }) %></select>

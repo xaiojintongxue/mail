@@ -1,6 +1,34 @@
-<%- include('partials/site-head') %>
-<main class="container section center empty-panel">
-  <h1>500</h1><p><%= message || t('error') %></p>
-  <a class="btn btn-primary" href="/"><%= t('nav_home') %></a>
-</main>
-<%- include('partials/site-foot') %>
+<!DOCTYPE html>
+<html lang="<%= typeof lang !== 'undefined' ? lang : 'en' %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title><%= typeof pageTitle !== 'undefined' ? pageTitle : 'Something went wrong' %></title>
+  <style>
+    :root { --bg:#f6f7f5; --ink:#1f2a25; --soft:#6b7670; --accent:#2f6b5a; --line:#e3e8e4; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; display:flex; min-height:100vh; align-items:center; justify-content:center; padding:24px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:48px 40px; max-width:520px; width:100%; text-align:center; box-shadow:0 12px 40px rgba(31,42,37,.06); }
+    h1 { font-size:2.2rem; margin:0 0 8px; color:var(--accent); }
+    .emoji { font-size:3rem; margin-bottom:8px; }
+    p { color:var(--soft); line-height:1.6; margin:0 0 24px; }
+    .actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+    a,button { display:inline-flex; align-items:center; justify-content:center; padding:11px 20px; border-radius:10px; font-weight:600; font-size:.95rem; cursor:pointer; text-decoration:none; border:1px solid transparent; }
+    a.primary { background:var(--accent); color:#fff; }
+    a.ghost { background:#fff; color:var(--ink); border-color:var(--line); }
+    a:hover { opacity:.9; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="emoji">😕</div>
+    <h1><%= typeof pageTitle !== 'undefined' ? pageTitle : 'Something went wrong' %></h1>
+    <p><%= typeof message !== 'undefined' && message ? message : (typeof lang !== 'undefined' && lang === 'zh' ? '页面暂时无法加载，请稍后重试。您的数据是安全的。' : 'This page could not be loaded right now. Please try again shortly. Your data is safe.') %></p>
+    <div class="actions">
+      <a class="primary" href="javascript:location.reload()"><%= typeof lang !== 'undefined' && lang === 'zh' ? '重新加载' : 'Reload' %></a>
+      <a class="ghost" href="/"><%= typeof lang !== 'undefined' && lang === 'zh' ? '返回首页' : 'Go to home' %></a>
+    </div>
+  </div>
+</body>
+</html>

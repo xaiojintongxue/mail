@@ -14,7 +14,7 @@
       <div><span>Last country / region</span><strong><%= user.country || '-' %></strong></div>
       <div><span>Last device</span><strong><%= user.device_info || '-' %></strong></div>
       <div><span>Last login</span><strong><%= user.last_login_at || '-' %></strong></div>
-      <div><span>Password</span><strong id="userPassword">••••••••</strong> <button class="btn-tiny" id="revealPassword" data-id="<%= user.id %>">Reveal</button></div>
+      <div><span>Password</span><strong>••••••••</strong></div>
     </div>
     <form method="post" action="/admin/user/<%= user.id %>/status" class="row-actions admin-form">
       <select name="status"><option value="active" <%= user.status === 'active' ? 'selected' : '' %>>Active</option><option value="disabled" <%= user.status === 'disabled' ? 'selected' : '' %>>Disabled</option></select>

@@ -1,8 +1,8 @@
 'use strict';
 const express = require('express');
 const crypto = require('node:crypto');
-const { db, getSetting, hashPassword, verifyPassword, encryptText, log } = require('../db');
-const { createSession, destroySession, setFlash, safeRedirect, clientIp, utcNow, asyncRoute, clientGeo, deviceInfo } = require('../util');
+const { db, getSetting, hashPassword, verifyPassword, passwordNeedsRehash, log } = require('../db');
+const { createSession, destroySession, setFlash, safeRedirect, clientIp, utcNow, asyncRoute, clientGeo, deviceInfo, loginAllowed, recordLoginFailure, clearLoginFailures } = require('../util');
 const { t } = require('../i18n');
 
 const router = express.Router();
@@ -51,7 +51,8 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' })
+    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }),
+    signal: AbortSignal.timeout(15000)
   });
   const tokens = await tokenRes.json();
   if (!tokens.access_token) {
@@ -61,7 +62,8 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
   }
   // Fetch user info
   const infoRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-    headers: { Authorization: 'Bearer ' + tokens.access_token }
+    headers: { Authorization: 'Bearer ' + tokens.access_token },
+    signal: AbortSignal.timeout(10000)
   });
   const info = await infoRes.json();
   if (!info.email) {
@@ -79,7 +81,7 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
     const result = db.prepare(`INSERT INTO users (email,password_hash,password_enc,name,last_login_at,created_at,
       signup_ip,signup_country,signup_device,last_ip,country,device_info)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(email, hashPassword(randomPw), encryptText(randomPw), name, now, now,
+      .run(email, hashPassword(randomPw), '', name, now, now,
         geo.ip, geo.country, device, geo.ip, geo.country, device);
     user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(result.lastInsertRowid));
     log('info', 'auth', 'User registered via Google', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', user.id);
@@ -98,14 +100,26 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
 router.post('/login', asyncRoute(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
-  const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
-  if (!user || user.status !== 'active' || !verifyPassword(password, user.password_hash)) {
-    log('warn', 'auth', 'Failed login', { email }, clientIp(req));
+  const ip = clientIp(req);
+  if (!loginAllowed(ip, email)) {
+    log('warn', 'auth', 'Login blocked (too many attempts)', { email }, ip);
     setFlash(res, 'error', req.t('invalid_credentials'));
     return res.redirect('/login');
   }
+  const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (!user || user.status !== 'active' || !verifyPassword(password, user.password_hash)) {
+    recordLoginFailure(ip, email);
+    log('warn', 'auth', 'Failed login', { email }, ip);
+    setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  clearLoginFailures(ip, email);
   const geo = await clientGeo(req);
   const device = deviceInfo(req);
+  // Transparently upgrade legacy salted SHA-256 hashes to scrypt on login.
+  if (passwordNeedsRehash(user.password_hash)) {
+    db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), user.id);
+  }
   db.prepare('UPDATE users SET last_login_at=?,last_ip=?,country=?,device_info=? WHERE id=?')
     .run(utcNow(), geo.ip, geo.country, device, user.id);
   createSession(res, 'user', user.id);
@@ -122,12 +136,12 @@ router.post('/register', asyncRoute(async (req, res) => {
   const password = String(req.body.password || '');
   const confirm = String(req.body.confirm_password || '');
   const name = String(req.body.name || '').trim().slice(0, 80);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password !== confirm || !name) {
-    setFlash(res, 'error', req.t('fill_required'));
-    return res.redirect('/register');
-  }
+  if (!name) { setFlash(res, 'error', req.t('err_name_required')); return res.redirect('/register'); }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFlash(res, 'error', req.t('err_email_invalid')); return res.redirect('/register'); }
+  if (password.length < 8) { setFlash(res, 'error', req.t('err_password_short')); return res.redirect('/register'); }
+  if (password !== confirm) { setFlash(res, 'error', req.t('err_password_mismatch')); return res.redirect('/register'); }
   if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) {
-    setFlash(res, 'error', req.t('email_exists'));
+    setFlash(res, 'error', req.t('err_email_exists'));
     return res.redirect('/register');
   }
   const geo = await clientGeo(req);
@@ -136,7 +150,7 @@ router.post('/register', asyncRoute(async (req, res) => {
   const info = db.prepare(`INSERT INTO users (email,password_hash,password_enc,name,last_login_at,created_at,
     signup_ip,signup_country,signup_device,last_ip,country,device_info)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(email, hashPassword(password), encryptText(password), name, now, now,
+    .run(email, hashPassword(password), '', name, now, now,
       geo.ip, geo.country, device, geo.ip, geo.country, device);
   const id = Number(info.lastInsertRowid);
   createSession(res, 'user', id);

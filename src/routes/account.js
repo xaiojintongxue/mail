@@ -1,8 +1,9 @@
 'use strict';
 const express = require('express');
-const { db, getSetting, log, hashPassword, verifyPassword, encryptText } = require('../db');
+const { db, getSetting, log, hashPassword, verifyPassword } = require('../db');
 const { requireUser, parseJson, utcNow, randomRmaNo, setFlash, clientIp } = require('../util');
 const { getTracking } = require('../shipping');
+const { cancelPendingOrder } = require('../orders');
 
 const router = express.Router();
 router.use('/account', requireUser);
@@ -28,6 +29,7 @@ router.post('/account/profile', (req, res) => {
     postal: String(req.body.postal || '').trim().slice(0, 20),
     country: String(req.body.country || '').trim().slice(0, 80)
   };
+  if (!name) { setFlash(res, 'error', req.t('err_name_required')); return res.redirect('/account/profile'); }
   db.prepare('UPDATE users SET name=?,phone=?,address_json=? WHERE id=?').run(name, phone, JSON.stringify(address), req.user.id);
   log('info', 'account', 'Profile updated', {}, clientIp(req), 'user', req.user.id);
   setFlash(res, 'success', req.t('saved'));
@@ -37,11 +39,15 @@ router.post('/account/password', (req, res) => {
   const current = String(req.body.current_password || '');
   const next = String(req.body.new_password || '');
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
-  if (!verifyPassword(current, user.password_hash) || next.length < 8) {
-    setFlash(res, 'error', req.t('invalid_credentials')); return res.redirect('/account/profile');
+  if (!verifyPassword(current, user.password_hash)) {
+    setFlash(res, 'error', req.t('err_password_wrong')); return res.redirect('/account/profile');
   }
-  db.prepare('UPDATE users SET password_hash=?, password_enc=? WHERE id=?')
-    .run(hashPassword(next), encryptText(next), req.user.id);
+  if (next.length < 8) {
+    setFlash(res, 'error', req.t('err_password_short')); return res.redirect('/account/profile');
+  }
+  // Store only the one-way hash; passwords are never kept in reversible form.
+  db.prepare("UPDATE users SET password_hash=?, password_enc='' WHERE id=?")
+    .run(hashPassword(next), req.user.id);
   log('info', 'account', 'Password changed', {}, clientIp(req), 'user', req.user.id);
   setFlash(res, 'success', req.t('saved'));
   res.redirect('/account/profile');
@@ -59,7 +65,8 @@ router.get('/account/order/:no', async (req, res) => {
   const refunds = db.prepare('SELECT * FROM refunds WHERE order_id=? ORDER BY id DESC').all(order.id);
   const returns = db.prepare('SELECT * FROM returns WHERE order_id=? ORDER BY id DESC').all(order.id);
   const tracking = await getTracking(order);
-  const reviewed = db.prepare('SELECT product_id FROM reviews WHERE user_id=? AND order_id=0').all(req.user.id).map(r => r.product_id);
+  // A product is "reviewed" if the user has any review for it (regardless of order_id).
+  const reviewed = db.prepare('SELECT product_id FROM reviews WHERE user_id=?').all(req.user.id).map(r => r.product_id);
   res.render('account/order', { order, items, payment, refunds, returns, tracking, reviewed });
 });
 router.post('/account/order/:no/pay', async (req, res) => {
@@ -67,9 +74,16 @@ router.post('/account/order/:no/pay', async (req, res) => {
   if (!order) { setFlash(res, 'error', req.t('error')); return res.redirect('/account/orders'); }
   const { createCheckout, markPaid } = require('../payments');
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id).map(i => ({ product: { ...i, flash_active: 0, flash_price_cents: 0 }, qty: i.qty }));
-  const result = await createCheckout(order, items, req);
+  let result;
+  try {
+    result = await createCheckout(order, items, req);
+  } catch (err) {
+    log('error', 'payment', 'Retry payment failed: ' + err.message, { order_no: order.order_no }, clientIp(req), 'user', req.user.id);
+    setFlash(res, 'error', req.t('payment_unavailable'));
+    return res.redirect('/account/order/' + encodeURIComponent(order.order_no));
+  }
   if (result.demo) {
-    markPaid(order.order_no, 'demo', '', { mode: 'demo' });
+    markPaid(order.order_no, 'demo', '', { mode: 'demo' }, { amountCents: order.total_cents, currency: order.currency });
     setFlash(res, 'success', req.t('payment_success'));
     return res.redirect('/account/orders?checkout=1');
   }
@@ -80,11 +94,11 @@ router.post('/account/order/:no/pay', async (req, res) => {
 
 router.post('/account/order/:no/cancel', (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE order_no=? AND user_id=?').get(req.params.no, req.user.id);
-  if (!order || order.status !== 'pending') {
+  const cancelled = order ? cancelPendingOrder(order.id, req.user.id) : null;
+  if (!cancelled) {
     setFlash(res, 'error', req.t('error')); return res.redirect('/account/orders');
   }
-  db.prepare("UPDATE orders SET status='cancelled', cancelled_at=? WHERE id=?").run(utcNow(), order.id);
-  // No stock was reserved for unpaid orders, so nothing is restored here.
+  // Reserved stock is released inside cancelPendingOrder.
   log('info', 'order', 'Order cancelled by customer', { order_no: order.order_no }, clientIp(req), 'user', req.user.id);
   setFlash(res, 'success', req.t('saved'));
   res.redirect('/account/orders');
@@ -103,12 +117,18 @@ router.post('/account/return', (req, res) => {
   const raw = req.body.item_id || req.body.items;
   const ids = (Array.isArray(raw) ? raw : [raw]).map(Number).filter(Boolean).slice(0, 1);
   const reason = String(req.body.reason || '').trim().slice(0, 1000);
-  if (!ids.length || !reason) { setFlash(res, 'error', req.t('fill_required')); return res.redirect('/account/returns'); }
+  if (!ids.length) { setFlash(res, 'error', req.t('err_return_item')); return res.redirect('/account/returns'); }
+  if (!reason) { setFlash(res, 'error', req.t('err_return_reason')); return res.redirect('/account/returns'); }
   const item = db.prepare(`SELECT oi.*,o.created_at,o.status AS order_status,o.order_no FROM order_items oi JOIN orders o ON o.id=oi.order_id
     WHERE oi.id=? AND o.user_id=? AND o.status IN ('shipped','completed','paid','processing')`).get(ids[0], req.user.id);
   if (!item) { setFlash(res, 'error', req.t('error')); return res.redirect('/account/returns'); }
   const ageDays = (Date.now() - new Date(item.created_at).getTime()) / 86400000;
   if (ageDays > 30) { setFlash(res, 'error', req.t('all_returns_expired')); return res.redirect('/account/returns'); }
+  // Prevent duplicate return requests for the same order item while one is still open.
+  const duplicate = db.prepare(`SELECT id FROM returns WHERE user_id=? AND order_id=?
+    AND status NOT IN ('rejected','closed') AND items_json LIKE ?`)
+    .get(req.user.id, item.order_id, '%"id":' + item.id + ',%');
+  if (duplicate) { setFlash(res, 'error', req.t('return_already_exists')); return res.redirect('/account/returns'); }
   const items = [{ id: item.id, product_id: item.product_id, name_en: item.name_en, name_zh: item.name_zh, qty: item.qty }];
   const rma = randomRmaNo();
   db.prepare('INSERT INTO returns (rma_no,order_id,user_id,items_json,reason,status,created_at,updated_at) VALUES (?,?,?,?,?,\'pending\',?,?)')

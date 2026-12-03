@@ -13,7 +13,11 @@
   <% if (typeof pageImage !== 'undefined' && pageImage) { %><meta property="og:image" content="<%= pageImage %>"><% } %>
   <meta name="theme-color" content="#14231f">
   <link rel="icon" href="/uploads/demo/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/site.css">
+  <link rel="preconnect" href="https://api.stripe.com" crossorigin>
+  <link rel="preconnect" href="https://www.paypal.com" crossorigin>
+  <link rel="preconnect" href="https://checkout.stripe.com" crossorigin>
+  <link rel="preload" href="/css/site.css" as="style">
+  <link rel="stylesheet" href="/css/site.css?v=<%= assetVersion %>">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"OnlineStore","name":"<%= siteName %>","url":"/"}</script>
 </head>
 <body>

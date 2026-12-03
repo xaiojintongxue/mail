@@ -6,7 +6,24 @@ const fs = require('node:fs');
 const zlib = require('node:zlib');
 const { db, getSetting, log, touchStat, trackVisitor } = require('./src/db');
 const { sessionMiddleware, rateLimiter, botFilter, originCheck, honeypot, clientIp, countryFromRequest, deviceInfo } = require('./src/util');
-const { handleStripeWebhook, markPaid } = require('./src/payments');
+const { handleStripeWebhook, handleWorldfirstWebhook, handleWaffopancakeWebhook } = require('./src/payments');
+
+// ── Process-level resilience: never let an uncaught error take the site down ──
+// Log the failure and keep serving. A fatal, unrecoverable signal (e.g. the
+// event loop is broken) still escalates to prevent an inconsistent zombie state.
+process.on('uncaughtException', (err) => {
+  try {
+    log('error', 'server', 'Uncaught exception: ' + (err?.message || err), { stack: err?.stack?.slice(0, 1500) }, '', 'system', 0);
+  } catch { /* logging itself failed; still keep the process alive */ }
+  console.error('[uncaughtException]', err?.message || err);
+  // Do not exit: the HTTP server keeps running for unrelated requests.
+});
+process.on('unhandledRejection', (reason) => {
+  try {
+    log('error', 'server', 'Unhandled rejection: ' + (reason?.message || reason), { stack: reason?.stack?.slice(0, 1500) }, '', 'system', 0);
+  } catch {}
+  console.error('[unhandledRejection]', reason?.message || reason);
+});
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -18,10 +35,60 @@ app.set('views', path.join(__dirname, 'views'));
 app.set('etag', true);
 if (process.env.NODE_ENV === 'production') app.enable('view cache');
 
+// ── Gzip compression for text-like responses (mature, dependency-free) ──
+const COMPRESSIBLE = /json|javascript|text\/|xml|svg|font|css|manifest/;
+app.use((req, res, next) => {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (!/\bgzip\b/.test(accept) || req.method === 'HEAD') return next();
+  const _write = res.write.bind(res);
+  const _end = res.end.bind(res);
+  let gz = null;
+  const contentType = () => String(res.getHeader('Content-Type') || '');
+  const shouldCompress = () => !res.getHeader('Content-Encoding') && COMPRESSIBLE.test(contentType());
+  res.write = (chunk, encoding, cb) => {
+    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
+    if (gz) { gz.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk || '', encoding)); return true; }
+    if (shouldCompress()) {
+      gz = zlib.createGzip({ level: 6 });
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.removeHeader('Content-Length');
+      gz.on('data', (d) => _write(d));
+      gz.on('end', () => _end());
+      gz.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk || '', encoding));
+      return true;
+    }
+    return _write(chunk, encoding, cb);
+  };
+  res.end = (chunk, encoding, cb) => {
+    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
+    if (gz) {
+      if (chunk) gz.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk || '', encoding));
+      gz.end();
+      return res;
+    }
+    if (chunk && shouldCompress() && Buffer.byteLength(chunk) > 1024) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.removeHeader('Content-Length');
+      return zlib.gzip(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding), { level: 6 }, (err, out) => _end(err ? chunk : out, cb));
+    }
+    return _end(chunk, encoding, cb);
+  };
+  next();
+});
+
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');
+  // Cache-busting version for static assets (based on CSS/JS mtime).
+  if (res.locals.assetVersion === undefined) {
+    try {
+      const cssStat = fs.statSync(path.join(__dirname, 'public', 'css', 'site.css'));
+      res.locals.assetVersion = Math.floor(cssStat.mtimeMs / 1000).toString(36);
+    } catch { res.locals.assetVersion = '1'; }
+  }
   next();
 });
 app.use(botFilter);
@@ -37,33 +104,23 @@ app.post('/webhooks/stripe', express.raw({ type: 'application/json', limit: '2mb
   }
 });
 
-// WorldFirst (万里汇) webhook
+// WorldFirst (万里汇) webhook — signature and amount verified in the handler
 app.post('/webhooks/worldfirst', express.urlencoded({ extended: true, limit: '1mb' }), (req, res) => {
   try {
-    const orderNo = req.body.order_no || req.body.out_trade_no || '';
-    const status = req.body.status || req.body.trade_status || '';
-    if (orderNo && ['paid', 'success', 'TRADE_SUCCESS'].includes(status)) {
-      markPaid(orderNo, 'worldfirst', req.body.trade_no || req.body.transaction_id || '', req.body);
-    }
-    res.json({ received: true });
+    res.json(handleWorldfirstWebhook(req.body || {}));
   } catch (err) {
     log('error', 'webhook', 'WorldFirst webhook error: ' + err.message, {}, clientIp(req));
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: 'Webhook rejected' });
   }
 });
 
-// WaffoPancake webhook
+// WaffoPancake webhook — signature and amount verified in the handler
 app.post('/webhooks/waffopancake', express.urlencoded({ extended: true, limit: '1mb' }), (req, res) => {
   try {
-    const orderNo = req.body.order || req.body.order_no || '';
-    const status = req.body.status || req.body.payment_status || '';
-    if (orderNo && ['paid', 'success', 'completed'].includes(status)) {
-      markPaid(orderNo, 'waffopancake', req.body.transaction || req.body.txn_id || '', req.body);
-    }
-    res.json({ received: true });
+    res.json(handleWaffopancakeWebhook(req.body || {}));
   } catch (err) {
     log('error', 'webhook', 'WaffoPancake webhook error: ' + err.message, {}, clientIp(req));
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: 'Webhook rejected' });
   }
 });
 
@@ -81,9 +138,13 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public'), {
-  maxAge: '1h',
+  maxAge: '1d',
   setHeaders(res, filePath) {
-    if (filePath.includes('uploads')) res.setHeader('Cache-Control', 'public, max-age=604800');
+    // Long cache for versioned assets and uploads; CSS/JS are versioned via query.
+    const norm = filePath.replace(/\\/g, '/');
+    if (norm.includes('uploads') || norm.includes('/css/') || norm.includes('/js/')) {
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    }
   }
 }));
 
@@ -137,8 +198,11 @@ app.use((err, req, res, next) => {
   }
   log('error', 'server', err.message, { stack: err.stack?.slice(0, 1000), path: req.path }, clientIp(req));
   if (res.headersSent) return next(err);
-  if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) return res.status(500).json({ error: err.message });
-  res.status(500).render('upgrade', { pageTitle: req.t('upgrade_title'), pageDescription: req.t('upgrade_desc') });
+  // Never leak internal error details to visitors; details stay in admin logs.
+  if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) {
+    return res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message });
+  }
+  res.status(500).render('error', { pageTitle: req.t('error'), message: '' });
 });
 
 function cleanup() {
@@ -155,6 +219,9 @@ function cleanup() {
 }
 cleanup();
 setInterval(cleanup, 24 * 3600 * 1000).unref();
+
+// ── Health monitor with email alerting ──
+require('./src/monitor').start();
 
 const server = app.listen(PORT, HOST, () => {
   console.log(`Northstar Commerce running at http://localhost:${PORT}`);

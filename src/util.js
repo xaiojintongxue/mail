@@ -15,7 +15,9 @@ function parseCookies(header = '') {
     if (i < 0) continue;
     const k = part.slice(0, i).trim();
     const v = part.slice(i + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) {
+      try { out[k] = decodeURIComponent(v); } catch { out[k] = ''; }
+    }
   }
   return out;
 }
@@ -49,7 +51,10 @@ function createSession(res, kind, refId) {
   const maxAge = kind === 'admin' ? 12 * 3600 : 30 * 24 * 3600;
   db.prepare('INSERT INTO sessions (id,kind,ref_id,expires_at,created_at) VALUES (?,?,?,?,?)')
     .run(id, kind, refId, Math.floor(Date.now() / 1000) + maxAge, new Date().toISOString());
-  setCookie(res, kind === 'admin' ? ADMIN_COOKIE : USER_COOKIE, signCookie(id), { maxAge });
+  setCookie(res, kind === 'admin' ? ADMIN_COOKIE : USER_COOKIE, signCookie(id), {
+    maxAge,
+    secure: process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== '0'
+  });
   return id;
 }
 function destroySession(req, res) {
@@ -70,9 +75,9 @@ function sessionMiddleware(req, res, next) {
       req.sessionId = userRawId;
       const maxAge = 30 * 24 * 3600;
       const nextExpiry = Math.floor(Date.now() / 1000) + maxAge;
-      if (row.expires_at - nextExpiry < 3600) {
+      if (nextExpiry - row.expires_at >= 3600) {
         db.prepare('UPDATE sessions SET expires_at=? WHERE id=?').run(nextExpiry, userRawId);
-        setCookie(res, USER_COOKIE, signCookie(userRawId), { maxAge });
+        setCookie(res, USER_COOKIE, signCookie(userRawId), { maxAge, secure: process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== '0' });
       }
       req.user = db.prepare('SELECT * FROM users WHERE id=?').get(row.ref_id);
       if (req.user && req.user.status !== 'active') req.user = null;
@@ -86,9 +91,9 @@ function sessionMiddleware(req, res, next) {
       req.adminSessionId = adminRawId;
       const maxAge = 12 * 3600;
       const nextExpiry = Math.floor(Date.now() / 1000) + maxAge;
-      if (row.expires_at - nextExpiry < 3600) {
+      if (nextExpiry - row.expires_at >= 3600) {
         db.prepare('UPDATE sessions SET expires_at=? WHERE id=?').run(nextExpiry, adminRawId);
-        setCookie(res, ADMIN_COOKIE, signCookie(adminRawId), { maxAge });
+        setCookie(res, ADMIN_COOKIE, signCookie(adminRawId), { maxAge, secure: process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== '0' });
       }
       req.admin = db.prepare('SELECT * FROM admins WHERE id=?').get(row.ref_id);
       if (req.admin && !req.admin.active) req.admin = null;
@@ -112,6 +117,20 @@ function sessionMiddleware(req, res, next) {
   res.locals.money = (cents) => money(cents, getSetting('currency'));
   res.locals.flash = req.flash;
   res.locals.query = req.query;
+  res.locals.parseJson = parseJson;
+  // Flash-sale price is valid only inside its time window; views must use these
+  // helpers instead of checking flash_active alone.
+  res.locals.flashPrice = (p) => {
+    const now = new Date().toISOString();
+    const on = p && p.flash_active === 1 && Number(p.flash_price_cents) > 0 &&
+      (!p.flash_start || p.flash_start <= now) && (!p.flash_end || p.flash_end >= now);
+    return on ? p.flash_price_cents : p.price_cents;
+  };
+  res.locals.flashOn = (p) => {
+    const now = new Date().toISOString();
+    return !!(p && p.flash_active === 1 && Number(p.flash_price_cents) > 0 &&
+      (!p.flash_start || p.flash_start <= now) && (!p.flash_end || p.flash_end >= now));
+  };
   const allowedLangs = ['en', 'zh'];
   if (req.query.lang && allowedLangs.includes(req.query.lang)) setCookie(res, LANG_COOKIE, req.query.lang, { maxAge: 31536000, httpOnly: false });
   next();
@@ -122,8 +141,37 @@ function setFlash(res, type, message) {
 }
 
 const buckets = new Map();
+// Login brute-force protection: track failed attempts per IP + account, and
+// block once a threshold is hit within the window.
+const loginAttempts = new Map();
+function loginAllowed(ip, account) {
+  const now = Date.now();
+  const key = ip + '|' + account;
+  const rec = loginAttempts.get(key);
+  if (rec && now < rec.reset) {
+    if (rec.count >= 5) return false;
+  }
+  return true;
+}
+function recordLoginFailure(ip, account) {
+  const now = Date.now();
+  const key = ip + '|' + account;
+  const rec = loginAttempts.get(key);
+  if (!rec || now > rec.reset) {
+    loginAttempts.set(key, { count: 1, reset: now + 15 * 60000 });
+  } else {
+    rec.count++;
+  }
+  // Opportunistically prune stale entries.
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts) if (v.reset < now) loginAttempts.delete(k);
+  }
+}
+function clearLoginFailures(ip, account) {
+  loginAttempts.delete(ip + '|' + account);
+}
 function rateLimiter(req, res, next) {
-  if (getSetting('anti_bot_enabled') !== '1') return next();
+  if (req.path.startsWith('/webhooks/') || getSetting('anti_bot_enabled') !== '1') return next();
   const ip = clientIp(req);
   const limit = Number(getSetting('anti_bot_rpm') || 90);
   const now = Date.now();
@@ -152,6 +200,9 @@ function botFilter(req, res, next) {
 function originCheck(req, res, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
   if (req.path.startsWith('/webhooks/')) return next();
+  if (String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site') {
+    return res.status(403).send('Invalid request origin');
+  }
   const origin = req.headers.origin;
   if (origin) {
     try {
@@ -169,7 +220,10 @@ function honeypot(req, res, next) {
   next();
 }
 function clientIp(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+  if (process.env.TRUST_PROXY === '1') {
+    return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+  }
+  return req.socket.remoteAddress || '';
 }
 function countryFromRequest(req) {
   return req.headers['cf-ipcountry'] || req.headers['x-country-code'] || req.headers['x-geo-country'] || '';
@@ -227,5 +281,6 @@ module.exports = {
   parseCookies, signCookie, unsignCookie, setCookie, clearCookie, createSession, destroySession,
   sessionMiddleware, rateLimiter, botFilter, originCheck, honeypot, clientIp,
   requireUser, requireAdmin, asyncRoute, parseJson, randomOrderNo, randomRmaNo, safeRedirect, utcNow,
-  setFlash, escapeHtml, clientGeo, deviceInfo, countryFromRequest, USER_COOKIE, ADMIN_COOKIE, LANG_COOKIE
+  setFlash, escapeHtml, clientGeo, deviceInfo, countryFromRequest, USER_COOKIE, ADMIN_COOKIE, LANG_COOKIE,
+  loginAllowed, recordLoginFailure, clearLoginFailures
 };

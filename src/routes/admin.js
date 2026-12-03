@@ -4,10 +4,11 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
-const { db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings, hashPassword, verifyPassword, encryptText, decryptText, log } = require('../db');
-const { requireAdmin, setFlash, clientIp, utcNow, parseJson, asyncRoute } = require('../util');
+const { db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings, hashPassword, verifyPassword, log } = require('../db');
+const { requireAdmin, setFlash, clientIp, utcNow, parseJson, asyncRoute, loginAllowed, recordLoginFailure, clearLoginFailures } = require('../util');
 const { CARRIERS, carrierById, addTrackingEvent } = require('../shipping');
 const { refundPayment } = require('../payments');
+const { transaction, reserveStock, releaseStock, updateOrderAfterRefund } = require('../orders');
 const { translateText } = require('../translate');
 const { transport: mailTransport } = require('../mail');
 const { translateAdminHtml } = require('../admin-i18n');
@@ -49,7 +50,10 @@ router.use((req, res, next) => {
     res.render = function (view, options, done) {
       if (typeof options === 'function') { done = options; options = {}; }
       originalRender(view, options || {}, (err, html) => {
-        if (err) return done ? done(err) : res.status(500).send(err.message);
+        if (err) {
+          log('error', 'server', 'Admin render failed: ' + err.message, { stack: err.stack?.slice(0, 500) }, clientIp(req), 'admin', req.admin?.id || 0);
+          return done ? done(err) : res.status(500).send('Internal error');
+        }
         const translated = translateAdminHtml(html);
         if (done) return done(null, translated);
         res.send(translated);
@@ -65,12 +69,20 @@ router.get('/login', (req, res) => {
 });
 router.post('/login', (req, res) => {
   const username = String(req.body.username || '').trim();
-  const admin = db.prepare('SELECT * FROM admins WHERE username=?').get(username);
-  if (!admin || !admin.active || !verifyPassword(String(req.body.password || ''), admin.password_hash)) {
-    log('warn', 'auth', 'Failed admin login', { username }, clientIp(req));
+  const ip = clientIp(req);
+  if (!loginAllowed(ip, username)) {
+    log('warn', 'auth', 'Admin login blocked (too many attempts)', { username }, ip);
     setFlash(res, 'error', 'Invalid username or password');
     return res.redirect('/admin/login');
   }
+  const admin = db.prepare('SELECT * FROM admins WHERE username=?').get(username);
+  if (!admin || !admin.active || !verifyPassword(String(req.body.password || ''), admin.password_hash)) {
+    recordLoginFailure(ip, username);
+    log('warn', 'auth', 'Failed admin login', { username }, ip);
+    setFlash(res, 'error', 'Invalid username or password');
+    return res.redirect('/admin/login');
+  }
+  clearLoginFailures(ip, username);
   const { createSession } = require('../util');
   createSession(res, 'admin', admin.id);
   db.prepare('UPDATE admins SET last_login_at=? WHERE id=?').run(utcNow(), admin.id);
@@ -105,10 +117,15 @@ router.use((req, res, next) => {
   const p = req.path;
   let key = null;
   if (p.startsWith('/products') || p.startsWith('/product') || p.startsWith('/categories') || p.startsWith('/api/translate')) key = 'products';
-  else if (p.startsWith('/orders') || p.startsWith('/order')) key = 'orders';
+  else if (p.startsWith('/orders') || p.startsWith('/order') || p.startsWith('/reconciliation')) key = 'orders';
   else if (p.startsWith('/returns') || p.startsWith('/return')) key = 'returns';
   else if (p.startsWith('/users') || p.startsWith('/user/') || p.startsWith('/support')) key = 'customers';
-  else if (p.startsWith('/admins')) return next();
+  else if (p.startsWith('/admins')) {
+    // Admin account management is restricted to superadmins; it must never
+    // fall through the permission map unchecked.
+    if (req.admin.role !== 'superadmin') return res.status(403).render('admin/forbidden', { pageTitle: 'Access denied' });
+    return next();
+  }
   else if (p.startsWith('/announcements') || p.startsWith('/reviews')) key = 'content';
   else if (p.startsWith('/analytics')) key = 'analytics';
   else if (p.startsWith('/logs')) key = 'logs';
@@ -264,7 +281,7 @@ function analytics(range) {
   const totalOrders = orders.reduce((a, b) => a + b, 0);
   const totalGmvCents = db.prepare("SELECT COALESCE(SUM(total_cents),0) n FROM orders WHERE created_at>=?").get(startDate).n;
   const paidOrders = db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_cents),0) s FROM orders WHERE paid_at>=? AND status IN ('paid','processing','shipped','completed')").get(startDate);
-  const refundRow = db.prepare("SELECT COALESCE(SUM(r.amount_cents),0) n,COUNT(*) c FROM refunds r WHERE r.created_at>=? AND r.status IN ('paid','refunded')").get(startDate);
+  const refundRow = db.prepare("SELECT COALESCE(SUM(r.amount_cents),0) n,COUNT(*) c FROM refunds r WHERE r.created_at>=? AND r.status IN ('processing','refunded')").get(startDate);
   const newUsers = db.prepare('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(startDate).n;
   const pendingShip = db.prepare("SELECT COUNT(*) n FROM orders WHERE status IN ('paid','processing')").get().n;
   const pendingAfter = db.prepare("SELECT COUNT(*) n FROM returns WHERE status='pending'").get().n;
@@ -456,12 +473,25 @@ router.post('/product/:id/stock', (req, res) => {
   const id = Number(req.params.id);
   const stock = Math.max(0, Number(req.body.stock) || 0);
   db.prepare('UPDATE products SET stock=?,updated_at=? WHERE id=?').run(stock, utcNow(), id);
-  adminLog(req, 'inventory', 'Stock adjusted', { id, stock });
-  setFlash(res, 'success', 'Stock updated');
+  // Warn if there are pending orders reserving stock for this product, so the
+  // operator knows the manual value may not match reservations.
+  const reserved = db.prepare(`SELECT COUNT(*) n FROM order_items oi JOIN orders o ON o.id=oi.order_id
+    WHERE oi.product_id=? AND o.status='pending' AND o.stock_reserved=1`).get(id).n;
+  adminLog(req, 'inventory', 'Stock adjusted', { id, stock, pending_reserved_orders: reserved });
+  if (reserved > 0) setFlash(res, 'success', `Stock updated. Note: ${reserved} pending order(s) currently reserve this product.`);
+  else setFlash(res, 'success', 'Stock updated');
   res.redirect('/admin/products');
 });
 router.post('/product/:id/delete', (req, res) => {
   const id = Number(req.params.id);
+  const orderRefs = db.prepare('SELECT COUNT(*) n FROM order_items WHERE product_id=?').get(id).n;
+  if (orderRefs > 0) {
+    // Keep the row for historical order integrity; unlist it instead of hard-deleting.
+    db.prepare("UPDATE products SET status='inactive', updated_at=? WHERE id=?").run(utcNow(), id);
+    adminLog(req, 'product', 'Product referenced by orders, unlisted instead of deleted', { id, orderRefs });
+    setFlash(res, 'error', `This product appears in ${orderRefs} order(s) and cannot be deleted. It has been hidden from the storefront instead.`);
+    return res.redirect('/admin/products');
+  }
   db.prepare('DELETE FROM products WHERE id=?').run(id);
   adminLog(req, 'product', 'Product deleted', { id });
   setFlash(res, 'success', 'Deleted');
@@ -522,7 +552,15 @@ router.post('/category/:id', (req, res) => {
   res.redirect('/admin/categories');
 });
 router.post('/category/:id/delete', (req, res) => {
-  db.prepare('DELETE FROM categories WHERE id=?').run(Number(req.params.id));
+  const id = Number(req.params.id);
+  const count = db.prepare('SELECT COUNT(*) n FROM products WHERE category_id=?').get(id).n;
+  if (count > 0) {
+    setFlash(res, 'error', `Cannot delete: ${count} product(s) are assigned to this category. Reassign or delete them first.`);
+    return res.redirect('/admin/categories');
+  }
+  db.prepare('DELETE FROM categories WHERE id=?').run(id);
+  adminLog(req, 'product', 'Category deleted', { id });
+  setFlash(res, 'success', 'Category deleted');
   res.redirect('/admin/categories');
 });
 
@@ -549,22 +587,46 @@ router.post('/order/:id/status', asyncRoute(async (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
   if (!order) return res.status(404).send('Not found');
   const status = String(req.body.status || '');
-  const allowed = ['paid', 'processing', 'shipped', 'completed', 'cancelled', 'refunded'];
+  // 'refunded' is only ever set by the refund flows, never by hand.
+  const allowed = ['paid', 'processing', 'shipped', 'completed', 'cancelled'];
   if (!allowed.includes(status)) return res.status(400).send('Invalid status');
+  if (['cancelled', 'refunded'].includes(order.status)) {
+    setFlash(res, 'error', 'Cancelled or refunded orders cannot change status'); return res.redirect('/admin/order/' + order.id);
+  }
   const trackingNo = String(req.body.tracking_no || '').trim().slice(0, 100);
   const carrier = String(req.body.carrier || '').trim().slice(0, 60);
   if (status === 'shipped' && !trackingNo) { setFlash(res, 'error', 'Tracking number is required when shipping'); return res.redirect('/admin/order/' + order.id); }
-  if (status === 'shipped') {
-    db.prepare("UPDATE orders SET status=?,tracking_no=?,carrier=?,shipped_at=COALESCE(shipped_at,?) WHERE id=?")
-      .run(status, trackingNo, carrier, utcNow(), order.id);
-    addTrackingEvent(order.id, { status: 'shipped', description: 'Order handed to carrier', location: '', event_time: utcNow(), source: 'admin' });
-  } else {
-    if (status === 'cancelled' && order.status === 'paid') {
-      setFlash(res, 'error', 'Refund this paid order before cancelling it'); return res.redirect('/admin/order/' + order.id);
+  try {
+    if (status === 'paid') {
+      // Manual payment confirmation (e.g. bank transfer): confirm the payment
+      // row and reserve stock for legacy orders inside one transaction.
+      if (order.status !== 'pending') { setFlash(res, 'error', 'Only pending orders can be marked paid'); return res.redirect('/admin/order/' + order.id); }
+      transaction(() => {
+        db.prepare("UPDATE orders SET status='paid', paid_at=? WHERE id=? AND status='pending'").run(utcNow(), order.id);
+        reserveStock(order.id);
+        const payment = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
+        if (payment) db.prepare("UPDATE payments SET status='paid', mode=COALESCE(NULLIF(mode,''),'manual'), updated_at=? WHERE id=?").run(utcNow(), payment.id);
+      });
+    } else if (status === 'shipped') {
+      db.prepare("UPDATE orders SET status=?,tracking_no=?,carrier=?,shipped_at=COALESCE(shipped_at,?) WHERE id=?")
+        .run(status, trackingNo, carrier, utcNow(), order.id);
+      addTrackingEvent(order.id, { status: 'shipped', description: 'Order handed to carrier', location: '', event_time: utcNow(), source: 'admin' });
+    } else {
+      if (status === 'cancelled' && order.status === 'paid') {
+        setFlash(res, 'error', 'Refund this paid order before cancelling it'); return res.redirect('/admin/order/' + order.id);
+      }
+      transaction(() => {
+        db.prepare(`UPDATE orders SET status=?,completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END,
+          cancelled_at=CASE WHEN ?='cancelled' THEN ? ELSE cancelled_at END WHERE id=?`)
+          .run(status, status, utcNow(), status, utcNow(), order.id);
+        if (status === 'cancelled') releaseStock(order.id);
+      });
     }
-    db.prepare(`UPDATE orders SET status=?,completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END,
-      cancelled_at=CASE WHEN ?='cancelled' THEN ? ELSE cancelled_at END WHERE id=?`)
-      .run(status, status, utcNow(), status, utcNow(), order.id);
+  } catch (err) {
+    if (err.code === 'INSUFFICIENT_STOCK') {
+      setFlash(res, 'error', 'Insufficient stock to confirm this order'); return res.redirect('/admin/order/' + order.id);
+    }
+    throw err;
   }
   adminLog(req, 'order', 'Order status changed', { order_no: order.order_no, status, tracking_no: trackingNo });
   setFlash(res, 'success', 'Order updated');
@@ -586,7 +648,7 @@ router.post('/order/:id/refund', asyncRoute(async (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(req.params.id));
   const payment = db.prepare("SELECT * FROM payments WHERE order_id=? AND status='paid' ORDER BY id DESC LIMIT 1").get(order?.id);
   if (!order || !payment) { setFlash(res, 'error', 'No paid payment found'); return res.redirect('/admin/orders'); }
-  const max = db.prepare('SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN (?,?)').get(payment.id, 'paid', 'refunded').n;
+  const max = db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN ('processing','refunded')").get(payment.id).n;
   const amount = Math.min(payment.amount_cents - max, Math.round(Number(req.body.amount) * 100) || payment.amount_cents - max);
   if (amount <= 0) { setFlash(res, 'error', 'Nothing left to refund'); return res.redirect('/admin/order/' + order.id); }
   const reason = String(req.body.reason || '').slice(0, 500);
@@ -594,9 +656,15 @@ router.post('/order/:id/refund', asyncRoute(async (req, res) => {
     .run(payment.id, order.id, amount, reason, utcNow());
   const refundId = Number(info.lastInsertRowid);
   try {
-    const ref = await refundPayment(payment, amount, reason);
-    db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, refundId);
-    db.prepare("UPDATE orders SET status='refunded' WHERE id=? AND status IN ('paid','processing','shipped','completed')").run(order.id);
+    // Providers without a refund API (demo, manual, hosted-page gateways) are settled locally.
+    const ref = ['stripe', 'paypal'].includes(payment.provider)
+      ? await refundPayment(payment, amount, reason)
+      : 'manual-' + refundId;
+    transaction(() => {
+      db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, refundId);
+      // Only fully refunded payments flip the order to 'refunded'; partial refunds keep it paid.
+      updateOrderAfterRefund(order.id, payment);
+    });
     setFlash(res, 'success', 'Refund completed: ' + ref);
   } catch (err) {
     db.prepare("UPDATE refunds SET status='failed',reason=? WHERE id=?").run(reason + ' | ' + err.message, refundId);
@@ -637,26 +705,42 @@ router.post('/return/:id/refund', asyncRoute(async (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(r?.order_id);
   const payment = db.prepare("SELECT * FROM payments WHERE order_id=? AND status='paid' ORDER BY id DESC LIMIT 1").get(r?.order_id);
   if (!r || !order || !payment) { setFlash(res, 'error', 'Payment not found'); return res.redirect('/admin/returns'); }
+  if (r.status === 'refunded') { setFlash(res, 'error', 'This return has already been refunded'); return res.redirect('/admin/return/' + r.id); }
   const items = parseJson(r.items_json, []);
   const refundCents = items.reduce((a, it) => {
     const row = db.prepare('SELECT price_cents FROM order_items WHERE id=?').get(it.id);
     return a + (row?.price_cents || 0) * (it.qty || 1);
   }, 0);
-  const already = db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN ('paid','refunded')").get(payment.id).n;
+  const already = db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN ('processing','refunded')").get(payment.id).n;
   const amount = Math.min(refundCents, payment.amount_cents - already);
   if (amount <= 0) { setFlash(res, 'error', 'Nothing left to refund'); return res.redirect('/admin/return/' + r.id); }
-  const info = db.prepare("INSERT INTO refunds (payment_id,order_id,amount_cents,reason,status,created_at) VALUES (?,?,?,?,'processing',?)")
-    .run(payment.id, order.id, amount, 'Return ' + r.rma_no, utcNow());
+  let info;
   try {
-    const ref = await refundPayment(payment, amount, 'Return ' + r.rma_no);
-    db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, Number(info.lastInsertRowid));
-    db.prepare("UPDATE returns SET status='refunded',updated_at=? WHERE id=?").run(utcNow(), r.id);
-    db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(order.id);
-    for (const it of items) db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(it.qty || 1, it.product_id);
+    // return_id has a unique index, so a return can never be refunded twice.
+    info = db.prepare("INSERT INTO refunds (payment_id,order_id,return_id,amount_cents,reason,status,created_at) VALUES (?,?,?,?,?,'processing',?)")
+      .run(payment.id, order.id, r.id, amount, 'Return ' + r.rma_no, utcNow());
+  } catch (err) {
+    setFlash(res, 'error', 'This return already has a refund record'); return res.redirect('/admin/return/' + r.id);
+  }
+  const refundId = Number(info.lastInsertRowid);
+  try {
+    const ref = ['stripe', 'paypal'].includes(payment.provider)
+      ? await refundPayment(payment, amount, 'Return ' + r.rma_no)
+      : 'manual-' + refundId;
+    transaction(() => {
+      db.prepare("UPDATE refunds SET status='refunded',provider_ref=? WHERE id=?").run(ref, refundId);
+      db.prepare("UPDATE returns SET status='refunded',updated_at=? WHERE id=?").run(utcNow(), r.id);
+      // Restock exactly once per return, even if the route is retried.
+      const marked = db.prepare("UPDATE returns SET stock_restored_at=? WHERE id=? AND stock_restored_at IS NULL").run(utcNow(), r.id);
+      if (marked.changes === 1) {
+        for (const it of items) db.prepare('UPDATE products SET stock=stock+?,updated_at=? WHERE id=?').run(it.qty || 1, utcNow(), it.product_id);
+      }
+      updateOrderAfterRefund(order.id, payment);
+    });
     adminLog(req, 'refund', 'Return refunded', { rma: r.rma_no, amount_cents: amount });
     setFlash(res, 'success', 'Refund completed');
   } catch (err) {
-    db.prepare("UPDATE refunds SET status='failed',reason=? WHERE id=?").run(err.message, Number(info.lastInsertRowid));
+    db.prepare("UPDATE refunds SET status='failed',reason=? WHERE id=?").run(err.message, refundId);
     setFlash(res, 'error', 'Refund failed: ' + err.message);
   }
   res.redirect('/admin/return/' + r.id);
@@ -688,13 +772,8 @@ router.post('/user/:id/delete', (req, res) => {
   setFlash(res, 'success', 'Deleted');
   res.redirect('/admin/users');
 });
-router.post('/api/user-password', (req, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.body.id));
-  if (!user) return res.status(404).json({ error: 'Not found' });
-  const password = decryptText(user.password_enc);
-  adminLog(req, 'security', 'Customer password revealed', { user_id: user.id, email: user.email });
-  res.json({ password: password || '(unavailable)' });
-});
+// Customer passwords are stored only as one-way hashes. There is deliberately
+// no endpoint to reveal them; support should trigger a password reset instead.
 
 router.get('/support', (req, res) => {
   const tickets = db.prepare('SELECT t.*,u.name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.id DESC').all();
@@ -802,6 +881,56 @@ router.post('/reviews/:id/delete', (req, res) => {
   res.redirect('/admin/reviews');
 });
 
+// ── Reconciliation (账单对账) ──
+// Matches every payment against its order, line items and refunds so a finance
+// operator can verify "who paid how much, when, for what, via which channel".
+router.get('/reconciliation', (req, res) => {
+  const from = String(req.query.from || '');
+  const to = String(req.query.to || '');
+  const provider = String(req.query.provider || '');
+  const status = String(req.query.status || '');
+  const q = String(req.query.q || '').trim();
+  const conditions = [], params = [];
+  if (from) { conditions.push('o.paid_at >= ?'); params.push(toUtcIso(from + 'T00:00:00') || from); }
+  if (to) { conditions.push('o.paid_at <= ?'); params.push(toUtcIso(to + 'T23:59:59') || to); }
+  if (provider) { conditions.push('p.provider = ?'); params.push(provider); }
+  if (status) { conditions.push('p.status = ?'); params.push(status); }
+  if (q) { conditions.push('(o.order_no LIKE ? OR o.email LIKE ? OR u.name LIKE ? OR p.intent_id LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const rows = db.prepare(`SELECT p.id AS payment_id, p.provider, p.intent_id, p.amount_cents, p.currency,
+      p.status AS pay_status, p.mode, p.created_at AS pay_created_at, o.paid_at AS paid_at,
+      o.id AS order_id, o.order_no, o.email, o.total_cents, o.status AS order_status, o.created_at AS order_created_at,
+      u.name AS customer_name, u.id AS customer_id
+    FROM payments p
+    LEFT JOIN orders o ON o.id = p.order_id
+    LEFT JOIN users u ON u.id = o.user_id
+    ${where} ORDER BY COALESCE(o.paid_at, p.created_at) DESC LIMIT 500`).all(...params);
+  const providers = db.prepare('SELECT DISTINCT provider FROM payments ORDER BY provider').all().map(r => r.provider);
+  const totals = {
+    paid_cents: 0, refunded_cents: 0, count: rows.length, gross_cents: 0
+  };
+  for (const r of rows) {
+    if (r.pay_status === 'paid') totals.paid_cents += r.amount_cents;
+    totals.gross_cents += r.amount_cents;
+  }
+  res.render('admin/reconciliation', {
+    pageTitle: 'Reconciliation', rows, providers,
+    filter: { from, to, provider, status, q }, totals,
+    statusLabel, money: res.locals.money
+  });
+});
+
+router.get('/api/reconciliation/:paymentId', (req, res) => {
+  const id = Number(req.params.paymentId);
+  const payment = db.prepare('SELECT * FROM payments WHERE id=?').get(id);
+  if (!payment) return res.status(404).json({ error: 'Not found' });
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(payment.order_id);
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(payment.order_id);
+  const refunds = db.prepare('SELECT * FROM refunds WHERE payment_id=? ORDER BY id').all(id);
+  const events = db.prepare('SELECT * FROM webhook_events WHERE provider=? ORDER BY id DESC LIMIT 10').all(payment.provider);
+  res.json({ payment, order, items, refunds, events: events.map(e => ({ id: e.id, event_id: e.event_id, created_at: e.created_at })) });
+});
+
 router.get('/logs', (req, res) => {
   const level = String(req.query.level || '');
   const category = String(req.query.category || '');
@@ -827,6 +956,23 @@ router.post('/logs/clear', (req, res) => {
   res.redirect('/admin/logs');
 });
 
+// Export logs as CSV for external audit / reconciliation.
+router.get('/logs/export', (req, res) => {
+  const level = String(req.query.level || '');
+  const category = String(req.query.category || '');
+  const conditions = [], params = [];
+  if (level) { conditions.push('level=?'); params.push(level); }
+  if (category) { conditions.push('category=?'); params.push(category); }
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const rows = db.prepare(`SELECT * FROM logs ${where} ORDER BY id DESC LIMIT 10000`).all(...params);
+  const esc = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
+  const header = ['id', 'created_at', 'level', 'category', 'message', 'meta_json', 'ip', 'actor_type', 'actor_id'];
+  const csv = [header.join(',')].concat(rows.map(r => header.map(h => esc(r[h])).join(','))).join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="northstar-logs.csv"');
+  res.send('\uFEFF' + csv);
+});
+
 router.get('/analytics', (req, res) => {
   const range = Object.keys(ANALYTICS_RANGES).includes(req.query.range) ? req.query.range : '7d';
   const widgets = getSetting('analytics_widgets').split(',').filter(Boolean);
@@ -850,7 +996,8 @@ router.post('/settings', (req, res) => {
     'worldfirst_payment_url','worldfirst_secret_key','waffopancake_payment_url','waffopancake_token',
     'google_client_id','google_client_secret',
     'tracking_provider','tracking_api_key','anti_bot_enabled','anti_bot_rpm',
-    'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled'];
+    'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled',
+    'alert_email','monitor_enabled','monitor_cpu_threshold','monitor_mem_threshold','monitor_disk_threshold'];
   for (const key of keys) {
     if (req.body[key] === undefined) continue;
     const value = Array.isArray(req.body[key]) ? req.body[key][req.body[key].length - 1] : req.body[key];
@@ -876,6 +1023,8 @@ router.get('/system', asyncRoute(async (req, res) => {
 function dirSize(dir) {
   let total = 0;
   try {
+    const stat = fs.statSync(dir);
+    if (stat.isFile()) return stat.size;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, entry.name);
       if (entry.isDirectory()) total += dirSize(p);
@@ -886,8 +1035,10 @@ function dirSize(dir) {
 }
 router.post('/backup', asyncRoute(async (req, res) => {
   const target = path.join(BACKUP_DIR, new Date().toISOString().replace(/[:.]/g, '-'));
-  const dbPath = path.join(DATA_DIR, 'shop.db');
-  const estimated = dirSize(dbPath) + dirSize(UPLOAD_DIR) + dirSize(BACKUP_DIR);
+  // Include the WAL/SHM sidecar files so the estimate reflects the real database size.
+  const dbSize = ['shop.db', 'shop.db-wal', 'shop.db-shm']
+    .reduce((sum, name) => sum + dirSize(path.join(DATA_DIR, name)), 0);
+  const estimated = dbSize + dirSize(UPLOAD_DIR) + dirSize(BACKUP_DIR);
   let free = Infinity;
   try { const st = fs.statfsSync(BACKUP_DIR); free = st.bavail * st.bsize; } catch {}
   if (free < estimated * 1.2 + 100 * 1024 * 1024) {

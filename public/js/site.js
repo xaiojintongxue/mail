@@ -101,7 +101,10 @@
     cart.forEach(function (item) {
       var p = productMap[item.id];
       if (!p) return;
-      var price = (p.flash_active && p.flash_price_cents) ? p.flash_price_cents : p.price_cents;
+      var nowIso = new Date().toISOString();
+      var flashValid = p.flash_active && p.flash_price_cents &&
+        (!p.flash_start || p.flash_start <= nowIso) && (!p.flash_end || p.flash_end >= nowIso);
+      var price = flashValid ? p.flash_price_cents : p.price_cents;
       subtotal += price * item.qty;
       var name = document.documentElement.lang === 'zh' ? p.name_zh : p.name_en;
       var div = document.createElement('div');
@@ -239,6 +242,61 @@
 
   loadCart();
   updateBadge();
+  // ── Client-side form validation with clear, localized messages ──
+  (function initFormValidation() {
+    var zh = document.documentElement.lang === 'zh';
+    var MSG = {
+      name: zh ? '请输入姓名' : 'Please enter your name',
+      email: zh ? '请输入有效的邮箱地址' : 'Please enter a valid email address',
+      password: zh ? '密码至少需要 8 位' : 'Password must be at least 8 characters',
+      confirm: zh ? '两次输入的密码不一致' : 'Passwords do not match',
+      address: zh ? '请输入收货地址' : 'Please enter your shipping address',
+      city: zh ? '请输入城市' : 'Please enter your city',
+      postal: zh ? '请输入邮编' : 'Please enter your postal code',
+      country: zh ? '请输入国家/地区' : 'Please enter your country',
+      reason: zh ? '请填写退货原因' : 'Please enter a reason for the return'
+    };
+    function fieldError(input, msg) {
+      var existing = input.parentElement.querySelector('.field-error');
+      if (existing) existing.remove();
+      var el = document.createElement('div');
+      el.className = 'field-error';
+      el.textContent = msg;
+      input.insertAdjacentElement('afterend', el);
+      input.setAttribute('aria-invalid', 'true');
+      input.addEventListener('input', function once() {
+        el.remove(); input.removeAttribute('aria-invalid');
+        input.removeEventListener('input', once);
+      }, { once: true });
+    }
+    function val(form) {
+      var firstBad = null;
+      var name = form.querySelector('[name="name"]');
+      if (name && name.required && !name.value.trim()) { fieldError(name, MSG.name); firstBad = firstBad || name; }
+      var email = form.querySelector('[name="email"]');
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { fieldError(email, MSG.email); firstBad = firstBad || email; }
+      var pw = form.querySelector('[name="password"]');
+      if (pw && pw.value.length < 8) { fieldError(pw, MSG.password); firstBad = firstBad || pw; }
+      var confirm = form.querySelector('[name="confirm_password"]');
+      var pw2 = form.querySelector('[name="password"]');
+      if (confirm && confirm.value !== (pw2 ? pw2.value : '')) { fieldError(confirm, MSG.confirm); firstBad = firstBad || confirm; }
+      var address = form.querySelector('[name="address"]');
+      if (address && address.required && !address.value.trim()) { fieldError(address, MSG.address); firstBad = firstBad || address; }
+      var city = form.querySelector('[name="city"]');
+      if (city && city.required && !city.value.trim()) { fieldError(city, MSG.city); firstBad = firstBad || city; }
+      var postal = form.querySelector('[name="postal"]');
+      if (postal && postal.required && !postal.value.trim()) { fieldError(postal, MSG.postal); firstBad = firstBad || postal; }
+      var country = form.querySelector('[name="country"]');
+      if (country && country.required && !country.value.trim()) { fieldError(country, MSG.country); firstBad = firstBad || country; }
+      var reason = form.querySelector('textarea[name="reason"]');
+      if (reason && reason.required && !reason.value.trim()) { fieldError(reason, MSG.reason); firstBad = firstBad || reason; }
+      return !firstBad;
+    }
+    document.querySelectorAll('form').forEach(function (f) {
+      if (f.classList.contains('review-form') || f.id === 'supportForm') return;
+      f.addEventListener('submit', function (e) { if (!val(f)) e.preventDefault(); });
+    });
+  })();
   fetch('/api/config').then(function (r) { return r.json(); }).then(function (d) {
     config = Object.assign(config, d);
     loadCart();

@@ -25,15 +25,15 @@
   <div class="form-grid">
     <label>Provider<select name="payment_provider"><option value="stripe" <%= settings.payment_provider === 'stripe' ? 'selected' : '' %>>Stripe</option><option value="paypal" <%= settings.payment_provider === 'paypal' ? 'selected' : '' %>>PayPal</option><option value="worldfirst" <%= settings.payment_provider === 'worldfirst' ? 'selected' : '' %>>WorldFirst (万里汇)</option><option value="waffopancake" <%= settings.payment_provider === 'waffopancake' ? 'selected' : '' %>>WaffoPancake</option></select></label>
     <label>Stripe mode<select name="stripe_mode"><option value="test" <%= settings.stripe_mode === 'test' ? 'selected' : '' %>>Test</option><option value="live" <%= settings.stripe_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
-    <label class="full">Stripe secret key<input name="stripe_secret_key" value="<%= settings.stripe_secret_key %>" placeholder="sk_test_..."></label>
-    <label class="full">Stripe webhook secret<input name="stripe_webhook_secret" value="<%= settings.stripe_webhook_secret %>" placeholder="whsec_..."></label>
+    <label class="full">Stripe secret key<input type="password" autocomplete="off" name="stripe_secret_key" value="<%= settings.stripe_secret_key %>" placeholder="sk_test_..."></label>
+    <label class="full">Stripe webhook secret<input type="password" autocomplete="off" name="stripe_webhook_secret" value="<%= settings.stripe_webhook_secret %>" placeholder="whsec_..."></label>
     <label>PayPal mode<select name="paypal_mode"><option value="sandbox" <%= settings.paypal_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option><option value="live" <%= settings.paypal_mode === 'live' ? 'selected' : '' %>>Live</option></select></label>
     <label>PayPal client ID<input name="paypal_client_id" value="<%= settings.paypal_client_id %>"></label>
-    <label class="full">PayPal client secret<input name="paypal_client_secret" value="<%= settings.paypal_client_secret %>"></label>
+    <label class="full">PayPal client secret<input type="password" autocomplete="off" name="paypal_client_secret" value="<%= settings.paypal_client_secret %>"></label>
     <label class="full">WorldFirst payment URL<input name="worldfirst_payment_url" value="<%= settings.worldfirst_payment_url %>" placeholder="https://pay.worldfirst.com/..."></label>
-    <label class="full">WorldFirst secret key<input name="worldfirst_secret_key" value="<%= settings.worldfirst_secret_key %>" placeholder="wf_secret_..."></label>
+    <label class="full">WorldFirst secret key<input type="password" autocomplete="off" name="worldfirst_secret_key" value="<%= settings.worldfirst_secret_key %>" placeholder="wf_secret_..."></label>
     <label class="full">WaffoPancake payment URL<input name="waffopancake_payment_url" value="<%= settings.waffopancake_payment_url %>" placeholder="https://pay.waffopancake.com/..."></label>
-    <label class="full">WaffoPancake merchant token<input name="waffopancake_token" value="<%= settings.waffopancake_token %>" placeholder="wp_token_..."></label>
+    <label class="full">WaffoPancake merchant token<input type="password" autocomplete="off" name="waffopancake_token" value="<%= settings.waffopancake_token %>" placeholder="wp_token_..."></label>
   </div>
   <p class="muted small">Webhook endpoints: <code>/webhooks/stripe</code>, <code>/webhooks/worldfirst</code>, <code>/webhooks/waffopancake</code>. If no credentials are set, checkout uses demo mode for testing.</p>
 </section>
@@ -41,7 +41,7 @@
 <section class="admin-panel"><div class="panel-head"><h2>Google login</h2></div>
   <div class="form-grid">
     <label class="full">Google Client ID<input name="google_client_id" value="<%= settings.google_client_id %>" placeholder="xxxxx.apps.googleusercontent.com"></label>
-    <label class="full">Google Client Secret<input name="google_client_secret" value="<%= settings.google_client_secret %>" placeholder="GOCSPX-..."></label>
+    <label class="full">Google Client Secret<input type="password" autocomplete="off" name="google_client_secret" value="<%= settings.google_client_secret %>" placeholder="GOCSPX-..."></label>
   </div>
   <p class="muted small">Google Cloud Console → Credentials → OAuth 2.0 Client ID. Authorized redirect URI: <code>/auth/google/callback</code>. Leave empty to disable Google login.</p>
 </section>
@@ -63,6 +63,17 @@
     <label class="full">From address<input name="smtp_from" value="<%= settings.smtp_from %>" placeholder="support@yourdomain.com"></label>
   </div>
   <p class="muted small">Used when a logged-in customer submits the “Report a problem” form. If SMTP is not configured, the message is still stored in Support tickets.</p>
+</section>
+<section class="admin-panel"><div class="panel-head"><h2>Server monitoring & email alerts</h2></div>
+  <div class="form-grid">
+    <input type="hidden" name="monitor_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="monitor_enabled" value="1" <%= settings.monitor_enabled === '1' ? 'checked' : '' %>> Enable server health monitoring</label>
+    <label class="full">Alert recipient email<input type="email" name="alert_email" value="<%= settings.alert_email %>" placeholder="admin@yourdomain.com"></label>
+    <label>CPU alert threshold (%)<input type="number" name="monitor_cpu_threshold" value="<%= settings.monitor_cpu_threshold || 85 %>" min="50" max="100"></label>
+    <label>Memory alert threshold (%)<input type="number" name="monitor_mem_threshold" value="<%= settings.monitor_mem_threshold || 90 %>" min="50" max="100"></label>
+    <label>Disk alert threshold (%)<input type="number" name="monitor_disk_threshold" value="<%= settings.monitor_disk_threshold || 92 %>" min="50" max="100"></label>
+  </div>
+  <p class="muted small">When CPU, memory, disk or load pressure exceed their threshold, an email is sent to the recipient above with the problem and how to resolve it. A continuously-triggering alert is emailed at most once per day.</p>
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Translation</h2></div>
   <input type="hidden" name="translation_enabled" value="0">

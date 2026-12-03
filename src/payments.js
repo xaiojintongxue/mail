@@ -2,26 +2,38 @@
 const crypto = require('node:crypto');
 const { db, getSetting, log, touchStat } = require('./db');
 const { utcNow, parseJson } = require('./util');
+const { transaction, reserveStock } = require('./orders');
+
+function demoPaymentAllowed() {
+  return getSetting('demo_payment_enabled') === '1' &&
+    (process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_PAYMENT === '1');
+}
+function demoResult() {
+  if (!demoPaymentAllowed()) throw new Error('Payment provider is not configured');
+  return { demo: true };
+}
 
 function baseUrl(req) {
   const configured = getSetting('site_base_url');
   if (configured) return configured.replace(/\/$/, '');
   return `${req.protocol}://${req.get('host')}`;
 }
-function stripeFetch(path, body, secret) {
+function stripeFetch(path, body, secret, idempotencyKey = '') {
+  const headers = {
+    Authorization: `Bearer ${secret}`,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Stripe-Version': '2024-06-20'
+  };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   return fetch('https://api.stripe.com' + path, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${secret}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Stripe-Version': '2024-06-20'
-    },
-    body: new URLSearchParams(body).toString()
+    method: 'POST', headers,
+    body: new URLSearchParams(body).toString(),
+    signal: AbortSignal.timeout(15000)
   });
 }
 async function stripeCheckout(order, items, req) {
   const secret = getSetting('stripe_secret_key');
-  if (!secret) return { demo: true };
+  if (!secret) return demoResult();
   const params = {
     mode: 'payment',
     client_reference_id: String(order.id),
@@ -48,6 +60,7 @@ async function paypalToken() {
   const id = getSetting('paypal_client_id');
   const secret = getSetting('paypal_client_secret');
   if (!id || !secret) return null;
+  // Credentials are required for every real PayPal API call.
   const host = getSetting('paypal_mode') === 'live' ? 'api-m.paypal.com' : 'api-m.sandbox.paypal.com';
   const res = await fetch(`https://${host}/v1/oauth2/token`, {
     method: 'POST',
@@ -55,7 +68,8 @@ async function paypalToken() {
       Authorization: 'Basic ' + Buffer.from(id + ':' + secret).toString('base64'),
       'Content-Type': 'application/x-www-form-urlencoded'
     },
-    body: 'grant_type=client_credentials'
+    body: 'grant_type=client_credentials',
+    signal: AbortSignal.timeout(15000)
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error_description || 'PayPal token failed');
@@ -63,7 +77,7 @@ async function paypalToken() {
 }
 async function paypalCheckout(order, req) {
   const token = await paypalToken();
-  if (!token) return { demo: true };
+  if (!token) return demoResult();
   const amount = (order.total_cents / 100).toFixed(2);
   const res = await fetch(`https://${token.host}/v2/checkout/orders`, {
     method: 'POST',
@@ -84,7 +98,8 @@ async function paypalCheckout(order, req) {
         return_url: `${baseUrl(req)}/checkout/paypal-capture?order=${encodeURIComponent(order.order_no)}`,
         cancel_url: `${baseUrl(req)}/checkout/cancel?order=${encodeURIComponent(order.order_no)}`
       }
-    })
+    }),
+    signal: AbortSignal.timeout(15000)
   });
   const data = await res.json();
   if (!res.ok) throw new Error(JSON.stringify(data).slice(0, 300));
@@ -100,15 +115,21 @@ async function paypalCapture(order) {
   const res = await fetch(`https://${token.host}/v2/checkout/orders/${encodeURIComponent(payment.intent_id)}/capture`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token.token}`, 'Content-Type': 'application/json', 'PayPal-Request-Id': crypto.randomUUID() },
-    body: '{}'
+    body: '{}',
+    signal: AbortSignal.timeout(15000)
   });
   const data = await res.json();
   if (!res.ok) throw new Error(JSON.stringify(data).slice(0, 300));
-  const capture = data.purchase_units?.[0]?.payments?.captures?.[0];
+  const unit = data.purchase_units?.[0];
+  const capture = unit?.payments?.captures?.[0];
   if (data.status !== 'COMPLETED' && capture?.status !== 'COMPLETED') throw new Error('PayPal payment not completed');
-  db.prepare("UPDATE payments SET status='paid', raw_json=?, updated_at=? WHERE id=?")
-    .run(JSON.stringify(data), utcNow(), payment.id);
-  markPaid(order.order_no, 'paypal', payment.intent_id, data);
+  if (unit?.reference_id && unit.reference_id !== order.order_no) throw new Error('PayPal order reference mismatch');
+  if (unit?.custom_id && unit.custom_id !== String(order.id)) throw new Error('PayPal order ID mismatch');
+  const amountCents = Math.round(Number(capture?.amount?.value) * 100);
+  markPaid(order.order_no, 'paypal', capture?.id || payment.intent_id, data, {
+    amountCents,
+    currency: capture?.amount?.currency_code || ''
+  });
   return data;
 }
 
@@ -132,7 +153,7 @@ async function createCheckout(order, req) {
 async function worldfirstCheckout(order, req) {
   const paymentUrl = getSetting('worldfirst_payment_url');
   const secret = getSetting('worldfirst_secret_key');
-  if (!paymentUrl || !secret) return { demo: true };
+  if (!paymentUrl || !secret) return demoResult();
   const params = new URLSearchParams({
     order_no: order.order_no,
     amount: (order.total_cents / 100).toFixed(2),
@@ -152,7 +173,7 @@ async function worldfirstCheckout(order, req) {
 async function waffopancakeCheckout(order, req) {
   const paymentUrl = getSetting('waffopancake_payment_url');
   const token = getSetting('waffopancake_token');
-  if (!paymentUrl || !token) return { demo: true };
+  if (!paymentUrl || !token) return demoResult();
   const params = new URLSearchParams({
     merchant: token,
     order: order.order_no,
@@ -177,47 +198,133 @@ function verifyStripeSignature(rawBody, header, secret) {
   if (actual.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
-function markPaid(orderNo, provider, intentId, raw = {}) {
-  const order = db.prepare('SELECT * FROM orders WHERE order_no=?').get(orderNo);
-  if (!order) return null;
-  const payment = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
-  if (payment) {
-    db.prepare("UPDATE payments SET status='paid', intent_id=COALESCE(NULLIF(?,''),intent_id), raw_json=?, updated_at=? WHERE id=?")
-      .run(intentId || '', JSON.stringify(raw), utcNow(), payment.id);
-  }
-  if (order.status === 'pending') {
-    db.prepare("UPDATE orders SET status='paid', paid_at=? WHERE id=?").run(utcNow(), order.id);
-    for (const item of db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').all(order.id)) {
-      const updated = db.prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?').run(item.qty, item.product_id, item.qty);
-      if (updated.changes === 0) log('error', 'inventory', 'Stock insufficient at payment time', { order_id: order.id, product_id: item.product_id });
+// Marks an order paid inside a single transaction. When `expected` carries
+// amountCents/currency, they must match the stored payment row; a mismatch
+// aborts the update so forged or tampered callbacks cannot confirm orders.
+function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE order_no=?').get(orderNo);
+    if (!order) return null;
+    const payment = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
+    if (payment && expected.amountCents != null && Math.round(Number(expected.amountCents)) !== payment.amount_cents) {
+      log('error', 'payment', 'Paid amount mismatch', { order_no: orderNo, provider, expected_cents: payment.amount_cents, received_cents: expected.amountCents });
+      throw new Error('Paid amount does not match order total');
     }
-    touchStat('revenue_cents', order.total_cents);
-    log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'system', 0);
+    if (payment && expected.currency && String(expected.currency).toUpperCase() !== String(payment.currency || '').toUpperCase()) {
+      log('error', 'payment', 'Paid currency mismatch', { order_no: orderNo, provider, expected: payment.currency, received: expected.currency });
+      throw new Error('Paid currency does not match order currency');
+    }
+    if (payment) {
+      // The provider column always reflects the channel that actually settled
+      // the payment (demo / stripe / paypal / worldfirst / waffopancake).
+      db.prepare("UPDATE payments SET status='paid', provider=?, intent_id=COALESCE(NULLIF(?,''),intent_id), raw_json=?, updated_at=? WHERE id=?")
+        .run(provider, intentId || '', JSON.stringify(raw), utcNow(), payment.id);
+    }
+    if (order.status === 'pending') {
+      db.prepare("UPDATE orders SET status='paid', paid_at=? WHERE id=? AND status='pending'").run(utcNow(), order.id);
+      if (!order.stock_reserved) {
+        // Legacy orders created before stock reservation deduct stock at payment time.
+        for (const item of db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').all(order.id)) {
+          const updated = db.prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?').run(item.qty, item.product_id, item.qty);
+          if (updated.changes === 0) {
+            log('error', 'inventory', 'Stock insufficient at payment time', { order_id: order.id, product_id: item.product_id });
+            const error = new Error('Insufficient stock at payment time');
+            error.code = 'INSUFFICIENT_STOCK';
+            throw error;
+          }
+        }
+        db.prepare('UPDATE orders SET stock_reserved=1 WHERE id=?').run(order.id);
+      }
+      touchStat('revenue_cents', order.total_cents);
+      log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'system', 0);
+    }
+    return db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
+  });
+}
+
+function recordWebhookEvent(provider, eventId, payload) {
+  if (!eventId) return false;
+  const exists = db.prepare('SELECT id FROM webhook_events WHERE provider=? AND event_id=?').get(provider, eventId);
+  if (exists) return true;
+  db.prepare('INSERT INTO webhook_events (provider,event_id,payload_json,created_at) VALUES (?,?,?,?)')
+    .run(provider, eventId, typeof payload === 'string' ? payload : JSON.stringify(payload || {}), utcNow());
+  return false;
+}
+
+// WorldFirst (万里汇) hosted-page callback. The checkout URL signs the order
+// number with the merchant secret; the notification must present the same
+// signature together with the paid amount, otherwise it is rejected.
+function handleWorldfirstWebhook(body) {
+  const secret = getSetting('worldfirst_secret_key');
+  if (!secret) throw new Error('WorldFirst webhook secret is not configured');
+  const orderNo = String(body.order_no || body.out_trade_no || '');
+  const status = String(body.status || body.trade_status || '');
+  const signature = String(body.sign || '').toLowerCase();
+  const expected = crypto.createHash('md5').update(orderNo + secret).digest('hex');
+  if (!orderNo || signature !== expected) {
+    log('warn', 'webhook', 'WorldFirst webhook signature rejected', { order_no: orderNo });
+    throw new Error('Invalid WorldFirst signature');
   }
-  return db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
+  if (!['paid', 'success', 'TRADE_SUCCESS'].includes(status)) return { received: true, ignored: status };
+  const txnId = String(body.trade_no || body.transaction_id || orderNo);
+  if (recordWebhookEvent('worldfirst', txnId, body)) return { duplicate: true };
+  const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  markPaid(orderNo, 'worldfirst', txnId, body, { amountCents, currency: body.currency || '' });
+  return { received: true };
+}
+
+// WaffoPancake hosted-checkout callback, verified with the merchant token.
+function handleWaffopancakeWebhook(body) {
+  const token = getSetting('waffopancake_token');
+  if (!token) throw new Error('WaffoPancake webhook token is not configured');
+  const orderNo = String(body.order || body.order_no || '');
+  const status = String(body.status || body.payment_status || '');
+  const signature = String(body.sign || '').toLowerCase();
+  const expected = crypto.createHash('md5').update(orderNo + token).digest('hex');
+  if (!orderNo || signature !== expected) {
+    log('warn', 'webhook', 'WaffoPancake webhook signature rejected', { order_no: orderNo });
+    throw new Error('Invalid WaffoPancake signature');
+  }
+  if (!['paid', 'success', 'completed'].includes(status)) return { received: true, ignored: status };
+  const txnId = String(body.transaction || body.txn_id || orderNo);
+  if (recordWebhookEvent('waffopancake', txnId, body)) return { duplicate: true };
+  const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  markPaid(orderNo, 'waffopancake', txnId, body, { amountCents, currency: body.currency || '' });
+  return { received: true };
 }
 function handleStripeWebhook(rawBody, signature) {
   if (!verifyStripeSignature(rawBody, signature, getSetting('stripe_webhook_secret'))) throw new Error('Invalid Stripe signature');
   const event = JSON.parse(rawBody);
-  const exists = db.prepare('SELECT id FROM webhook_events WHERE provider=? AND event_id=?').get('stripe', event.id);
-  if (exists) return { duplicate: true };
-  db.prepare('INSERT INTO webhook_events (provider,event_id,payload_json,created_at) VALUES (?,?,?,?)')
-    .run('stripe', event.id, rawBody, utcNow());
+  if (recordWebhookEvent('stripe', event.id, rawBody)) return { duplicate: true };
   const obj = event.data?.object || {};
   if (event.type === 'checkout.session.completed' && obj.payment_status === 'paid') {
-    markPaid(obj.metadata?.order_no || '', 'stripe', obj.payment_intent || obj.id, obj);
+    markPaid(obj.metadata?.order_no || '', 'stripe', obj.payment_intent || obj.id, obj, {
+      amountCents: obj.amount_total ?? null, currency: obj.currency || ''
+    });
   } else if (event.type === 'payment_intent.succeeded') {
     const orderId = obj.metadata?.order_id;
     if (orderId) {
       const order = db.prepare('SELECT order_no FROM orders WHERE id=?').get(orderId);
-      if (order) markPaid(order.order_no, 'stripe', obj.id, obj);
+      if (order) markPaid(order.order_no, 'stripe', obj.id, obj, {
+        amountCents: obj.amount_received ?? obj.amount ?? null, currency: obj.currency || ''
+      });
     }
   } else if (event.type === 'charge.refunded') {
     const paymentIntent = obj.payment_intent;
     const payment = db.prepare('SELECT * FROM payments WHERE intent_id=?').get(paymentIntent);
     if (payment) {
-      db.prepare("UPDATE refunds SET status='refunded', provider_ref=? WHERE payment_id=? AND status IN ('pending','processing')")
-        .run(obj.id, payment.id);
+      // Reconcile only refunds that are still processing; match by amount when
+      // several refunds exist so one charge.refunded event cannot confirm them all.
+      const pending = db.prepare("SELECT * FROM refunds WHERE payment_id=? AND status IN ('pending','processing') ORDER BY id").all(payment.id);
+      const refundedIds = new Set((obj.refunds?.data || []).map(r => r.id));
+      for (const refund of pending) {
+        const matchByRef = refund.provider_ref && refundedIds.has(refund.provider_ref);
+        const matchByAmount = !refund.provider_ref && (obj.amount_refunded || 0) >= refund.amount_cents;
+        if (matchByRef || matchByAmount) {
+          db.prepare("UPDATE refunds SET status='refunded', provider_ref=COALESCE(NULLIF(provider_ref,''),?) WHERE id=?").run(obj.id, refund.id);
+          break;
+        }
+      }
     }
   }
   return { received: true };
@@ -244,7 +351,8 @@ async function refundPayment(payment, amountCents, reason) {
     const res = await fetch(`https://${token.host}/v2/payments/captures/${captureId}/refund`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token.token}`, 'Content-Type': 'application/json', 'PayPal-Request-Id': crypto.randomUUID() },
-      body: JSON.stringify({ amount: { currency_code: payment.currency, value: (amountCents / 100).toFixed(2) }, note_to_payer: reason || '' })
+      body: JSON.stringify({ amount: { currency_code: payment.currency, value: (amountCents / 100).toFixed(2) }, note_to_payer: reason || '' }),
+      signal: AbortSignal.timeout(15000)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(JSON.stringify(data).slice(0, 300));
@@ -253,4 +361,7 @@ async function refundPayment(payment, amountCents, reason) {
   throw new Error('Unsupported payment provider');
 }
 
-module.exports = { createCheckout, paypalCapture, markPaid, handleStripeWebhook, verifyStripeSignature, refundPayment, baseUrl };
+module.exports = {
+  createCheckout, paypalCapture, markPaid, handleStripeWebhook, verifyStripeSignature,
+  handleWorldfirstWebhook, handleWaffopancakeWebhook, refundPayment, baseUrl, demoPaymentAllowed
+};
