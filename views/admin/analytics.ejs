@@ -40,15 +40,16 @@
 
 <% if (widgets.includes('hourdist')) { %>
 <section class="admin-panel"><div class="panel-head"><h2>Visit hour distribution</h2><span class="muted">Hover bars for details</span></div>
-  <div class="hour-chart">
+  <div class="hour-chart" id="hourChart">
     <% const maxH = Math.max(...data.hourDist.map(h => h.visits), 1); %>
     <% data.hourDist.forEach(h => { %>
-      <div class="hour-bar-wrap" title="<%= h.hour %>:00 — <%= h.visits %> visits">
+      <div class="hour-bar-wrap" data-hour="<%= h.hour %>:00" data-visits="<%= h.visits %>">
         <div class="hour-bar" style="height:<%= Math.max(4, Math.round((h.visits / maxH) * 100)) %>%"></div>
         <small><%= h.hour %></small>
       </div>
     <% }) %>
   </div>
+  <div class="chart-tooltip" id="hourTooltip" aria-hidden="true"></div>
 </section>
 <% } %>
 

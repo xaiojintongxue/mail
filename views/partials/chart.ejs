@@ -1,4 +1,19 @@
 <div class="chart-card">
-  <div class="chart-head"><h3><%= title %></h3><span class="muted"><%= subtitle %></span></div>
+  <div class="chart-head">
+    <div class="chart-title-wrap">
+      <h3><%= title %></h3>
+      <span class="muted"><%= subtitle %></span>
+    </div>
+    <div class="chart-switch" role="group" aria-label="Chart type">
+      <button type="button" class="chart-type active" data-type="bar" title="Bar chart" aria-label="Bar chart">▥</button>
+      <button type="button" class="chart-type" data-type="line" title="Line chart" aria-label="Line chart">⌁</button>
+    </div>
+  </div>
+  <div class="chart-stats">
+    <span>Total <b class="chart-total">–</b></span>
+    <span>Peak <b class="chart-peak">–</b></span>
+    <span>Avg <b class="chart-avg">–</b></span>
+  </div>
   <div class="chart" data-chart="<%= JSON.stringify({ labels: labels, values: values, color: color, unit: typeof unit !== 'undefined' && unit ? unit : '' }) %>"></div>
+  <div class="chart-tooltip" aria-hidden="true"></div>
 </div>

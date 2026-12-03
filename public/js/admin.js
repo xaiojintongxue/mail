@@ -6,38 +6,179 @@
   var sidebar = document.getElementById('adminSidebar');
   if (toggle && sidebar) toggle.addEventListener('click', function () { sidebar.classList.toggle('open'); });
 
+  // ── Interactive charts: bar/line toggle, hover tooltip, animated bars ──
+  function fmtValue(v, unit) {
+    if (unit) return unit + Number(v).toLocaleString();
+    return Number(v).toLocaleString();
+  }
   function drawCharts() {
-    document.querySelectorAll('[data-chart]').forEach(function (holder) {
+    document.querySelectorAll('[data-chart]').forEach(function (holder, idx) {
       var data;
       try { data = JSON.parse(holder.getAttribute('data-chart')); } catch (e) { return; }
-      var values = data.values || [];
-      if (!values.length) { holder.innerHTML = '<p class="muted">No data yet</p>'; return; }
-      var w = Math.max(320, holder.clientWidth || 600), h = 190;
-      var pad = { l: 36, r: 10, t: 12, b: 26 };
-      var max = Math.max.apply(null, values.concat([1]));
+      var values = (data.values || []).map(Number);
+      var card = holder.closest('.chart-card');
+      var tooltip = card && card.querySelector('.chart-tooltip');
+      if (!values.length) { holder.innerHTML = '<p class="muted center">No data yet</p>'; return; }
+      var w = Math.max(320, holder.clientWidth || 600), h = 210;
+      var pad = { l: 42, r: 14, t: 16, b: 28 };
       var plotW = w - pad.l - pad.r, plotH = h - pad.t - pad.b;
+      var max = Math.max.apply(null, values.concat([1]));
+      var total = values.reduce(function (a, b) { return a + b; }, 0);
+      var peak = Math.max.apply(null, values);
+      var avg = total / values.length;
       var step = plotW / values.length;
-      var bars = values.map(function (v, i) {
-        var bh = (v / max) * plotH;
-        var x = pad.l + i * step + step * 0.16;
-        var y = pad.t + plotH - bh;
-        return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (step * 0.68).toFixed(1) + '" height="' + Math.max(1, bh).toFixed(1) + '" rx="3" fill="' + data.color + '"><title>' + (data.labels[i] || '') + ': ' + v + '</title></rect>';
-      }).join('');
-      var lines = [0, 0.5, 1].map(function (f) {
-        var y = pad.t + plotH - f * plotH;
-        return '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) + '" y2="' + y + '" stroke="#e9eeea" stroke-width="1"/>' +
-          '<text x="' + (pad.l - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="10" fill="#8a9690">' + Math.round(max * f) + '</text>';
-      }).join('');
-      var labels = '';
-      var every = Math.max(1, Math.ceil(values.length / 8));
-      values.forEach(function (v, i) {
-        if (i % every === 0) labels += '<text x="' + (pad.l + i * step + step / 2).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="middle" font-size="10" fill="#8a9690">' + (data.labels[i] || '') + '</text>';
-      });
-      holder.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + lines + bars + labels + '</svg>';
+      var color = data.color || '#3f7c6a';
+      var chartId = 'chart' + idx;
+
+      // 统计摘要
+      if (card) {
+        var setTxt = function (sel, val) { var el = card.querySelector(sel); if (el) el.textContent = fmtValue(val, data.unit); };
+        setTxt('.chart-total', total); setTxt('.chart-peak', peak); setTxt('.chart-avg', Math.round(avg * 10) / 10);
+      }
+
+      function points() {
+        return values.map(function (v, i) {
+          return { x: pad.l + i * step + step / 2, y: pad.t + plotH - (v / max) * plotH, v: v, i: i };
+        });
+      }
+      function gridSvg() {
+        var lines = [0, 0.25, 0.5, 0.75, 1].map(function (f) {
+          var y = pad.t + plotH - f * plotH;
+          return '<line x1="' + pad.l + '" y1="' + y.toFixed(1) + '" x2="' + (w - pad.r) + '" y2="' + y.toFixed(1) +
+            '" stroke="#e9eeea" stroke-width="1" stroke-dasharray="' + (f === 0 ? '0' : '3 3') + '"/>' +
+            '<text x="' + (pad.l - 7) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" font-size="10" fill="#8a9690">' + Math.round(max * f) + '</text>';
+        }).join('');
+        var labels = '';
+        var every = Math.max(1, Math.ceil(values.length / 8));
+        values.forEach(function (v, i) {
+          if (i % every === 0) labels += '<text x="' + (pad.l + i * step + step / 2).toFixed(1) + '" y="' + (h - 8) + '" text-anchor="middle" font-size="10" fill="#8a9690">' + (data.labels[i] || '') + '</text>';
+        });
+        return lines + labels;
+      }
+      function render(type) {
+        var grid = gridSvg();
+        var pts = points();
+        var body;
+        if (type === 'line') {
+          var line = pts.map(function (p, i) { return (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join(' ');
+          var area = line + ' L' + pts[pts.length - 1].x.toFixed(1) + ' ' + (pad.t + plotH) + ' L' + pts[0].x.toFixed(1) + ' ' + (pad.t + plotH) + ' Z';
+          body = '<defs><linearGradient id="' + chartId + '-grad" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.28"/><stop offset="100%" stop-color="' + color + '" stop-opacity="0.02"/></linearGradient></defs>' +
+            '<path d="' + area + '" fill="url(#' + chartId + '-grad)"/>' +
+            '<path d="' + line + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+            pts.map(function (p) { return '<circle class="chart-dot" data-i="' + p.i + '" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.5" fill="#fff" stroke="' + color + '" stroke-width="2"/>'; }).join('');
+        } else {
+          var bw = Math.max(2, step * 0.62);
+          body = '<defs><linearGradient id="' + chartId + '-grad" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.95"/><stop offset="100%" stop-color="' + color + '" stop-opacity="0.55"/></linearGradient></defs>' +
+            pts.map(function (p) {
+              var bh = Math.max(1, pad.t + plotH - p.y);
+              return '<rect class="chart-bar" data-i="' + p.i + '" x="' + (p.x - bw / 2).toFixed(1) + '" y="' + p.y.toFixed(1) +
+                '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="url(#' + chartId + '-grad)"/>';
+            }).join('');
+        }
+        holder.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + grid + body + '</svg>';
+        bindHover(holder, tooltip, pts, data, type);
+      }
+      holder._renderChart = render;
+      render('bar');
+
+      // 切换按钮（只绑定一次）
+      if (card && !card._switchBound) {
+        card._switchBound = true;
+        card.querySelectorAll('.chart-type').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            card.querySelectorAll('.chart-type').forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            if (holder._renderChart) holder._renderChart(btn.dataset.type);
+          });
+        });
+      }
+    });
+  }
+  function bindHover(holder, tooltip, pts, data, type) {
+    var svg = holder.querySelector('svg');
+    if (!svg) return;
+    function show(e, p) {
+      if (!tooltip) return;
+      var pct = totalPct(p.v);
+      tooltip.innerHTML = '<strong>' + fmtValue(p.v, data.unit) + '</strong><span>' + (data.labels[p.i] || '') + ' · ' + pct + '%</span>';
+      tooltip.classList.add('visible');
+      var rect = holder.getBoundingClientRect();
+      var x = e.clientX !== undefined ? e.clientX - rect.left : p.x;
+      var y = e.clientY !== undefined ? e.clientY - rect.top : p.y;
+      tooltip.style.left = Math.max(4, Math.min(rect.width - 120, x + 12)) + 'px';
+      tooltip.style.top = Math.max(4, y - 46) + 'px';
+    }
+    function totalPct(v) {
+      var sum = pts.reduce(function (a, b) { return a + b.v; }, 0);
+      return sum ? (v / sum * 100).toFixed(1) : '0.0';
+    }
+    function hide() { if (tooltip) tooltip.classList.remove('visible'); }
+    svg.addEventListener('mousemove', function (e) {
+      var rect = svg.getBoundingClientRect();
+      var x = (e.clientX - rect.left) / rect.width * (holder.clientWidth || 600);
+      var best = null, dist = Infinity;
+      pts.forEach(function (p) { var d = Math.abs(p.x - x); if (d < dist) { dist = d; best = p; } });
+      if (best && dist < 40) {
+        svg.querySelectorAll('.chart-bar,.chart-dot').forEach(function (el) { el.classList.toggle('hover', Number(el.dataset.i) === best.i); });
+        show(e, best);
+      } else hide();
+    });
+    svg.addEventListener('mouseleave', function () {
+      svg.querySelectorAll('.chart-bar,.chart-dot').forEach(function (el) { el.classList.remove('hover'); });
+      hide();
     });
   }
   drawCharts();
-  window.addEventListener('resize', drawCharts);
+  var resizeTimer;
+  window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawCharts, 150); });
+
+  // ── Visit-hour chart: custom hover tooltip ──
+  (function initHourChartTooltip() {
+    var chart = document.getElementById('hourChart');
+    var tip = document.getElementById('hourTooltip');
+    if (!chart || !tip) return;
+    var panel = chart.closest('.admin-panel');
+    if (panel) panel.style.position = 'relative';
+    chart.querySelectorAll('.hour-bar-wrap').forEach(function (wrap) {
+      wrap.addEventListener('mouseenter', function (e) {
+        tip.innerHTML = '<strong>' + wrap.dataset.visits + ' visits</strong><span>' + wrap.dataset.hour + '</span>';
+        tip.classList.add('visible');
+        var chartRect = chart.getBoundingClientRect(), wrapRect = wrap.getBoundingClientRect();
+        var panelRect = (panel || chart).getBoundingClientRect();
+        tip.style.left = Math.max(4, (wrapRect.left + wrapRect.width / 2 - panelRect.left) - 55) + 'px';
+        tip.style.top = Math.max(4, (wrapRect.top - panelRect.top) - 48) + 'px';
+      });
+      wrap.addEventListener('mouseleave', function () { tip.classList.remove('visible'); });
+    });
+  })();
+
+  // ── Sortable analytics tables: click a header to sort its column ──
+  document.querySelectorAll('.interactive-table').forEach(function (table) {
+    var headers = table.querySelectorAll('thead th');
+    var dir = {};
+    headers.forEach(function (th, col) {
+      th.style.cursor = 'pointer';
+      th.title = 'Click to sort';
+      th.addEventListener('click', function () {
+        var body = table.querySelector('tbody');
+        var rows = Array.prototype.slice.call(body.querySelectorAll('tr'));
+        dir[col] = !dir[col];
+        var num = function (s) { var n = parseFloat(String(s).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; };
+        rows.sort(function (a, b) {
+          var av = a.cells[col] ? a.cells[col].textContent.trim() : '';
+          var bv = b.cells[col] ? b.cells[col].textContent.trim() : '';
+          var an = num(av), bn = num(bv);
+          var cmp = (an !== null && bn !== null) ? an - bn : av.localeCompare(bv);
+          return dir[col] ? -cmp : cmp;
+        });
+        rows.forEach(function (r) { body.appendChild(r); });
+        headers.forEach(function (h) { h.classList.remove('sorted'); });
+        th.classList.add('sorted');
+      });
+    });
+  });
 
   var backupBtn = document.getElementById('backupButton');
   if (backupBtn) backupBtn.addEventListener('click', function () {
