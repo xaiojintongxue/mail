@@ -41,7 +41,22 @@
     <label class="full">WaffoPancake payment URL<input name="waffopancake_payment_url" value="<%= settings.waffopancake_payment_url %>" placeholder="https://pay.waffopancake.com/..."></label>
     <label class="full">WaffoPancake merchant token<input type="password" autocomplete="off" name="waffopancake_token" value="<%= settings.waffopancake_token %>" placeholder="wp_token_..."></label>
   </div>
-  <p class="muted small">Webhook endpoints: <code>/webhooks/stripe</code>, <code>/webhooks/worldfirst</code>, <code>/webhooks/waffopancake</code>. If no credentials are set, checkout uses demo mode for testing.</p>
+  <div class="panel-head" style="margin-top:18px"><h2>Alipay / WeChat Pay / Card（第三方收银台）</h2></div>
+  <div class="form-grid">
+    <input type="hidden" name="pay_alipay_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_alipay_enabled" value="1" <%= settings.pay_alipay_enabled === '1' ? 'checked' : '' %>> 启用支付宝 (Alipay)</label>
+    <label class="full">Alipay 收银台 URL<input name="pay_alipay_url" value="<%= settings.pay_alipay_url %>" placeholder="https://cashier.example.com/alipay"></label>
+    <label class="full">Alipay 密钥<input type="password" autocomplete="off" name="pay_alipay_key" value="<%= settings.pay_alipay_key %>" placeholder="alipay_secret_..."></label>
+    <input type="hidden" name="pay_wechat_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_wechat_enabled" value="1" <%= settings.pay_wechat_enabled === '1' ? 'checked' : '' %>> 启用微信支付 (WeChat Pay)</label>
+    <label class="full">WeChat 收银台 URL<input name="pay_wechat_url" value="<%= settings.pay_wechat_url %>" placeholder="https://cashier.example.com/wechat"></label>
+    <label class="full">WeChat 密钥<input type="password" autocomplete="off" name="pay_wechat_key" value="<%= settings.pay_wechat_key %>" placeholder="wechat_secret_..."></label>
+    <input type="hidden" name="pay_card_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="pay_card_enabled" value="1" <%= settings.pay_card_enabled === '1' ? 'checked' : '' %>> 启用银行卡 (Card)</label>
+    <label class="full">Card 收银台 URL<input name="pay_card_url" value="<%= settings.pay_card_url %>" placeholder="https://cashier.example.com/card"></label>
+    <label class="full">Card 密钥<input type="password" autocomplete="off" name="pay_card_key" value="<%= settings.pay_card_key %>" placeholder="card_secret_..."></label>
+  </div>
+  <p class="muted small">Webhook endpoints: <code>/webhooks/stripe</code>, <code>/webhooks/worldfirst</code>, <code>/webhooks/waffopancake</code>, <code>/webhooks/thirdparty</code>. If no credentials are set, checkout uses demo mode for testing.</p>
 </section>
 
 <section class="admin-panel"><div class="panel-head"><h2>Google login</h2></div>

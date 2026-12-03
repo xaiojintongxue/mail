@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const zlib = require('node:zlib');
 const { db, getSetting, log, touchStat, trackVisitor } = require('./src/db');
 const { sessionMiddleware, rateLimiter, botFilter, originCheck, honeypot, clientIp, countryFromRequest, deviceInfo } = require('./src/util');
-const { handleStripeWebhook, handleWorldfirstWebhook, handleWaffopancakeWebhook } = require('./src/payments');
+const { handleStripeWebhook, handleWorldfirstWebhook, handleWaffopancakeWebhook, handleThirdPartyWebhook } = require('./src/payments');
 
 // ── Process-level resilience: never let an uncaught error take the site down ──
 // Log the failure and keep serving. A fatal, unrecoverable signal (e.g. the
@@ -120,6 +120,16 @@ app.post('/webhooks/waffopancake', express.urlencoded({ extended: true, limit: '
     res.json(handleWaffopancakeWebhook(req.body || {}));
   } catch (err) {
     log('error', 'webhook', 'WaffoPancake webhook error: ' + err.message, {}, clientIp(req));
+    res.status(400).json({ error: 'Webhook rejected' });
+  }
+});
+
+// Third-party cashier webhook (Alipay / WeChat Pay / Card) — signature verified
+app.post('/webhooks/thirdparty', express.urlencoded({ extended: true, limit: '1mb' }), (req, res) => {
+  try {
+    res.json(handleThirdPartyWebhook(req.body || {}));
+  } catch (err) {
+    log('error', 'webhook', 'Third-party webhook error: ' + err.message, {}, clientIp(req));
     res.status(400).json({ error: 'Webhook rejected' });
   }
 });

@@ -392,3 +392,12 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#c04b4b!im
 .page-progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#2f6b5a,#4c9a7f,#c97b4a);z-index:9999;opacity:0;transition:opacity .2s,width .25s ease}
 .page-progress.active{opacity:1}
 .page-progress.done{width:100%;opacity:0;transition:opacity .4s,width .3s ease}
+
+/* Payment method selection */
+.pay-methods{margin:12px 0}
+.pay-methods-label{display:block;font-size:.82rem;font-weight:700;color:var(--ink);margin-bottom:8px}
+.pay-methods-options{display:flex;flex-wrap:wrap;gap:8px}
+.pay-method-option{display:flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:.88rem;font-weight:600;transition:.15s;background:#fff}
+.pay-method-option:hover{border-color:var(--accent)}
+.pay-method-option input{accent-color:var(--accent)}
+.pay-method-option:has(input:checked){border-color:var(--accent);background:#eef4ef;color:var(--accent)}

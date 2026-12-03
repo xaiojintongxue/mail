@@ -20,6 +20,19 @@
           <div class="form-row"><label><%= t('city') %><input name="city" required></label><label><%= t('postal_code') %><input name="postal" required></label></div>
           <div class="form-row"><label><%= t('country') %><input name="country" value="<%= t('default_country') %>" required></label><label><%= t('phone') %><input name="phone" value="<%= user.phone %>"></label></div>
           <label><%= t('order_notes') %><textarea name="note" rows="2"></textarea></label>
+          <% if (typeof payMethods !== 'undefined' && payMethods.length) { %>
+          <div class="pay-methods">
+            <span class="pay-methods-label"><%= t('pay_method') %></span>
+            <div class="pay-methods-options">
+              <% payMethods.forEach(m => { %>
+              <label class="pay-method-option">
+                <input type="radio" name="method" value="<%= m %>" <%= m === payMethods[0] ? 'checked' : '' %>>
+                <span><%= ({alipay: t('pay_alipay'), wechat: t('pay_wechat'), card: t('pay_card')})[m] %></span>
+              </label>
+              <% }) %>
+            </div>
+          </div>
+          <% } %>
           <p class="muted small"><%= t('shipping_calc') %> · <%= t('currency_hint') %></p>
           <button class="btn btn-primary block" id="payButton"><%= t('pay_now') %></button>
           <button type="button" class="btn btn-ghost block" id="orderOnlyButton"><%= t('place_order') %> (<%= t('pay_later') %>)</button>

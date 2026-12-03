@@ -163,7 +163,8 @@ router.post('/api/reviews/:id', requireUser, asyncRoute(async (req, res) => {
 }));
 
 router.get('/cart', (req, res) => {
-  res.render('cart', seo(req, req.t('cart_title'), req.t('cart_title')));
+  const { enabledPaymentMethods } = require('../payments');
+  res.render('cart', { ...seo(req, req.t('cart_title'), req.t('cart_title')), payMethods: enabledPaymentMethods() });
 });
 
 router.get('/upgrade', (req, res) => {
@@ -236,7 +237,9 @@ router.post('/checkout', requireUser, asyncRoute(async (req, res) => {
   log('info', 'order', 'Order created', { order_no: orderNo, total_cents: subtotal + shipping }, clientIp(req), 'user', req.user.id);
   if (String(req.body.pay_now) === '1') {
     try {
-      const result = await createCheckout(db.prepare('SELECT * FROM orders WHERE id=?').get(orderId), items, req);
+      const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+      const method = String(req.body.method || '').trim();
+      const result = await createCheckout(order, items, req, method || undefined);
       if (result.demo) {
         markPaid(orderNo, 'demo', '', { mode: 'demo' }, { amountCents: subtotal + shipping, currency: getSetting('currency') || 'EUR' });
         setFlash(res, 'success', req.t('payment_success'));
@@ -285,11 +288,13 @@ router.get('/api/tracking/:orderNo', requireUser, asyncRoute(async (req, res) =>
 }));
 
 router.get('/api/config', (req, res) => {
+  const { enabledPaymentMethods } = require('../payments');
   res.json({
     shipping_flat_cents: Number(getSetting('shipping_flat_cents')) || 490,
     free_shipping_threshold_cents: Number(getSetting('free_shipping_threshold_cents')) || 8000,
     currency: getSetting('currency') || 'EUR',
     payment_provider: getSetting('payment_provider'),
+    payment_methods: enabledPaymentMethods(),
     user_id: req.user ? req.user.id : 0
   });
 });

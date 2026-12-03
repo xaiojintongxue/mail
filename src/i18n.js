@@ -97,7 +97,8 @@ const dict = {
     upgrade_hint: 'No action is needed from you. The store will return automatically.',
     support_email: 'Your email address',
     trust_payments: 'Secure payments', trust_shipping: 'Tracked shipping', trust_verified: 'Verified store',
-    trust_secure: 'SSL secured checkout', trust_footer_note: 'Your payment is protected with industry-standard encryption.'
+    trust_secure: 'SSL secured checkout', trust_footer_note: 'Your payment is protected with industry-standard encryption.',
+    pay_method: 'Payment method', pay_alipay: 'Alipay', pay_wechat: 'WeChat Pay', pay_card: 'Card'
   },
   zh: {
     nav_home: '首页', nav_shop: '全部商品', nav_cart: '购物车', nav_account: '个人中心', nav_admin: '后台管理',
@@ -189,7 +190,8 @@ const dict = {
     upgrade_hint: '您无需进行任何操作，商城会自动恢复。',
     support_email: '您的邮箱地址',
     trust_payments: '安全支付', trust_shipping: '全程追踪配送', trust_verified: '认证商家',
-    trust_secure: 'SSL 加密结算', trust_footer_note: '您的支付受行业标准加密保护。'
+    trust_secure: 'SSL 加密结算', trust_footer_note: '您的支付受行业标准加密保护。',
+    pay_method: '支付方式', pay_alipay: '支付宝', pay_wechat: '微信支付', pay_card: '银行卡'
   }
 };
 // Merge the additional locales (nl/de/fr) into the dictionary.

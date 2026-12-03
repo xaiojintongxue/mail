@@ -133,12 +133,13 @@ async function paypalCapture(order) {
   return data;
 }
 
-async function createCheckout(order, req) {
-  const provider = getSetting('payment_provider') || 'stripe';
+async function createCheckout(order, req, method) {
+  const provider = method || getSetting('payment_provider') || 'stripe';
   try {
     if (provider === 'paypal') return await paypalCheckout(order, req);
     if (provider === 'worldfirst') return await worldfirstCheckout(order, req);
     if (provider === 'waffopancake') return await waffopancakeCheckout(order, req);
+    if (['alipay', 'wechat', 'card'].includes(provider)) return await thirdPartyCheckout(order, req, provider);
     return await stripeCheckout(order, [], req);
   } catch (err) {
     log('error', 'payment', 'Checkout creation failed: ' + err.message, { order_id: order.id }, '', 'system', 0);
@@ -186,6 +187,67 @@ async function waffopancakeCheckout(order, req) {
   db.prepare('UPDATE payments SET intent_id=?, raw_json=?, mode=? WHERE id=?')
     .run(order.order_no, JSON.stringify({ url }), 'live', order.payment_id);
   return { url, provider: 'waffopancake' };
+}
+
+// ── Third-party cashier payments (Alipay / WeChat Pay / Card) ──
+// These integrate via a hosted cashier page (the common pattern for overseas
+// independent stores). The merchant configures a cashier URL + secret; checkout
+// redirects the buyer there and a signed callback confirms the payment. When a
+// method is disabled or unconfigured it is simply not offered.
+function thirdPartyDefs() {
+  return [
+    { key: 'alipay', enabled: 'pay_alipay_enabled', url: 'pay_alipay_url', secret: 'pay_alipay_key' },
+    { key: 'wechat', enabled: 'pay_wechat_enabled', url: 'pay_wechat_url', secret: 'pay_wechat_key' },
+    { key: 'card', enabled: 'pay_card_enabled', url: 'pay_card_url', secret: 'pay_card_key' }
+  ];
+}
+function enabledPaymentMethods() {
+  return thirdPartyDefs()
+    .filter(d => getSetting(d.enabled) === '1' && getSetting(d.url) && getSetting(d.secret))
+    .map(d => d.key);
+}
+async function thirdPartyCheckout(order, req, method) {
+  const def = thirdPartyDefs().find(d => d.key === method);
+  if (!def) return demoResult();
+  const paymentUrl = getSetting(def.url);
+  const secret = getSetting(def.secret);
+  if (getSetting(def.enabled) !== '1' || !paymentUrl || !secret) return demoResult();
+  const params = new URLSearchParams({
+    order_no: order.order_no,
+    method,
+    amount: (order.total_cents / 100).toFixed(2),
+    currency: order.currency || getSetting('currency') || 'EUR',
+    notify_url: `${baseUrl(req)}/webhooks/thirdparty`,
+    return_url: `${baseUrl(req)}/checkout/success?order=${encodeURIComponent(order.order_no)}`,
+    sign: crypto.createHash('md5').update(order.order_no + secret).digest('hex')
+  });
+  const url = paymentUrl + (paymentUrl.includes('?') ? '&' : '?') + params.toString();
+  db.prepare('UPDATE payments SET intent_id=?, raw_json=?, mode=? WHERE id=?')
+    .run(order.order_no, JSON.stringify({ url, method }), 'live', order.payment_id);
+  return { url, provider: method };
+}
+
+// Callback handler for third-party methods (Alipay/WeChat/Card).
+function handleThirdPartyWebhook(body) {
+  const orderNo = String(body.order_no || '');
+  const method = String(body.method || '');
+  const status = String(body.status || body.trade_status || '');
+  const def = thirdPartyDefs().find(d => d.key === method);
+  if (!def || getSetting(def.enabled) !== '1') throw new Error('Payment method not enabled');
+  const secret = getSetting(def.secret);
+  if (!secret) throw new Error('Payment secret is not configured');
+  const signature = String(body.sign || '').toLowerCase();
+  const expected = crypto.createHash('md5').update(orderNo + secret).digest('hex');
+  if (!orderNo || signature !== expected) {
+    log('warn', 'webhook', method + ' webhook signature rejected', { order_no: orderNo });
+    throw new Error('Invalid payment signature');
+  }
+  if (!['paid', 'success', 'TRADE_SUCCESS', 'completed'].includes(status)) return { received: true, ignored: status };
+  const txnId = String(body.transaction || body.trade_no || body.txn_id || orderNo);
+  if (recordWebhookEvent(method, txnId, body)) return { duplicate: true };
+  const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  markPaid(orderNo, method, txnId, body, { amountCents, currency: body.currency || '' });
+  return { received: true };
 }
 
 function verifyStripeSignature(rawBody, header, secret) {
@@ -363,5 +425,6 @@ async function refundPayment(payment, amountCents, reason) {
 
 module.exports = {
   createCheckout, paypalCapture, markPaid, handleStripeWebhook, verifyStripeSignature,
-  handleWorldfirstWebhook, handleWaffopancakeWebhook, refundPayment, baseUrl, demoPaymentAllowed
+  handleWorldfirstWebhook, handleWaffopancakeWebhook, handleThirdPartyWebhook,
+  enabledPaymentMethods, refundPayment, baseUrl, demoPaymentAllowed
 };

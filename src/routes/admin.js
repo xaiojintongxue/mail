@@ -994,6 +994,7 @@ router.post('/settings', (req, res) => {
     'admin_email_en','admin_email_zh','shipping_flat_cents','free_shipping_threshold_cents','payment_provider','stripe_mode',
     'stripe_secret_key','stripe_webhook_secret','paypal_mode','paypal_client_id','paypal_client_secret',
     'worldfirst_payment_url','worldfirst_secret_key','waffopancake_payment_url','waffopancake_token',
+    'pay_alipay_enabled','pay_alipay_url','pay_alipay_key','pay_wechat_enabled','pay_wechat_url','pay_wechat_key','pay_card_enabled','pay_card_url','pay_card_key',
     'google_client_id','google_client_secret',
     'tracking_provider','tracking_api_key','anti_bot_enabled','anti_bot_rpm',
     'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled',
