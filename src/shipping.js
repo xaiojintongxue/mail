@@ -17,7 +17,18 @@ const CARRIERS = [
   { id: 'poste-italiane', name: 'Poste Italiane', country: 'IT', url: 'https://www.poste.it/cerca/index.html#/risultati-spedizioni/{no}', code17: '1043' },
   { id: 'swiss-post', name: 'Swiss Post', country: 'CH', url: 'https://www.post.ch/en/private/track-and-trace', code17: '1045' },
   { id: '4px', name: '4PX', country: 'CN / EU', url: 'https://www.4px.com/track?number={no}', code17: '5029' },
-  { id: 'yunexpress', name: 'YunExpress', country: 'CN / EU', url: 'https://www.yunexpress.com/Tracking/{no}', code17: '3173' }
+  { id: 'yunexpress', name: 'YunExpress', country: 'CN / EU', url: 'https://www.yunexpress.com/Tracking/{no}', code17: '3173' },
+  // ── China domestic couriers ──
+  { id: 'sf-express', name: 'SF Express (顺丰速运)', country: 'CN', url: 'https://www.sf-express.com/chn/sc/waybill/waybill_query', code17: '1001' },
+  { id: 'zto', name: 'ZTO Express (中通快递)', country: 'CN', url: 'https://www.zto.com/express/{no}', code17: '1003' },
+  { id: 'yto', name: 'YTO Express (圆通速递)', country: 'CN', url: 'https://www.yto.net.cn/', code17: '1004' },
+  { id: 'sto', name: 'STO Express (申通快递)', country: 'CN', url: 'https://www.sto.cn/', code17: '1005' },
+  { id: 'yunda', name: 'Yunda Express (韵达快递)', country: 'CN', url: 'https://www.yundaex.com/', code17: '1006' },
+  { id: 'jd-logistics', name: 'JD Logistics (京东物流)', country: 'CN', url: 'https://www.jdl.com/', code17: '1011' },
+  { id: 'china-post', name: 'China Post (中国邮政)', country: 'CN', url: 'https://www.chinapost.com.cn/', code17: '1009' },
+  { id: 'ems', name: 'EMS (邮政特快)', country: 'CN', url: 'https://www.ems.com.cn/', code17: '1002' },
+  { id: 'jt-express', name: 'J&T Express (极兔速递)', country: 'CN / SEA', url: 'https://www.jtexpress.com/', code17: '4025' },
+  { id: 'best-express', name: 'Best Express (百世快递)', country: 'CN', url: 'https://www.800best.com/', code17: '1008' }
 ];
 const cache = new Map();
 
