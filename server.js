@@ -30,6 +30,21 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 
 app.disable('x-powered-by');
+// Behind a TLS-terminating reverse proxy (Nginx/Caddy) the app sees plain HTTP
+// from 127.0.0.1, so req.protocol would be "http" and req.ip the proxy address.
+// "loopback" only honours X-Forwarded-Proto / X-Forwarded-For when the request
+// actually arrived from this machine, so it can stay enabled permanently: a
+// client hitting the port directly is not loopback and its headers are ignored.
+// Override with TRUST_PROXY=1 (trust any first hop, e.g. proxy in Docker),
+// TRUST_PROXY=0 (never trust), or a subnet/CIDR list.
+const trustProxyEnv = process.env.TRUST_PROXY;
+if (trustProxyEnv === '0') {
+  app.set('trust proxy', false);
+} else if (trustProxyEnv) {
+  app.set('trust proxy', trustProxyEnv === '1' ? 1 : trustProxyEnv);
+} else {
+  app.set('trust proxy', 'loopback');
+}
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('etag', true);

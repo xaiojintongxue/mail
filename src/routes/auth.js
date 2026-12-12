@@ -8,6 +8,16 @@ const { t } = require('../i18n');
 const router = express.Router();
 const seo = (req, title) => ({ pageTitle: `${title} | ${req.locals?.siteName || 'Northstar Supply'}`, pageDescription: title });
 
+// Build the OAuth callback URL. Prefer the configured site base URL so the
+// value stays identical no matter how the visitor reached the login page
+// (localhost vs 127.0.0.1, http behind a TLS proxy, etc). Google requires an
+// exact match against the redirect URI registered in the Cloud console.
+function googleRedirectUri(req) {
+  const base = String(getSetting('site_base_url') || '').trim();
+  if (base) return base.replace(/\/+$/, '') + '/auth/google/callback';
+  return `${req.protocol}://${req.get('host')}/auth/google/callback`;
+}
+
 router.get('/login', (req, res) => {
   if (req.user) return res.redirect('/account');
   res.render('login', {
@@ -24,7 +34,7 @@ router.get('/auth/google', (req, res) => {
   if (!clientId || !clientSecret) { setFlash(res, 'error', req.t('error')); return res.redirect('/login'); }
   const state = crypto.randomBytes(16).toString('hex');
   res.cookie('oauth_state', state, { httpOnly: true, maxAge: 300000, sameSite: 'lax' });
-  const redirectUri = `${req.protocol}://${req.get('host')}/auth/google/callback`;
+  const redirectUri = googleRedirectUri(req);
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -46,7 +56,7 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
     setFlash(res, 'error', req.t('invalid_credentials'));
     return res.redirect('/login');
   }
-  const redirectUri = `${req.protocol}://${req.get('host')}/auth/google/callback`;
+  const redirectUri = googleRedirectUri(req);
   // Exchange code for tokens
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -86,7 +96,8 @@ router.get('/auth/google/callback', asyncRoute(async (req, res) => {
     user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(result.lastInsertRowid));
     log('info', 'auth', 'User registered via Google', { email, ip: geo.ip, country: geo.country, device }, clientIp(req), 'user', user.id);
   } else if (user.status !== 'active') {
-    setFlash(res, 'error', req.t('invalid_credentials'));
+    log('warn', 'auth', 'Google sign-in blocked (account disabled)', { email, status: user.status }, clientIp(req), 'user', user.id);
+    setFlash(res, 'error', req.t('account_disabled'));
     return res.redirect('/login');
   } else {
     db.prepare('UPDATE users SET last_login_at=?,last_ip=?,country=?,device_info=? WHERE id=?')
@@ -107,10 +118,18 @@ router.post('/login', asyncRoute(async (req, res) => {
     return res.redirect('/login');
   }
   const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
-  if (!user || user.status !== 'active' || !verifyPassword(password, user.password_hash)) {
+  const passwordOk = user ? verifyPassword(password, user.password_hash) : false;
+  if (!user || !passwordOk) {
     recordLoginFailure(ip, email);
     log('warn', 'auth', 'Failed login', { email }, ip);
     setFlash(res, 'error', req.t('invalid_credentials'));
+    return res.redirect('/login');
+  }
+  // Only tell the visitor the account is disabled once the password is proven
+  // correct, so the message cannot be used to probe which emails exist.
+  if (user.status !== 'active') {
+    log('warn', 'auth', 'Login blocked (account disabled)', { email, status: user.status }, ip, 'user', user.id);
+    setFlash(res, 'error', req.t('account_disabled'));
     return res.redirect('/login');
   }
   clearLoginFailures(ip, email);
