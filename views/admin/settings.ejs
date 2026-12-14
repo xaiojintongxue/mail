@@ -19,6 +19,8 @@
     <label>支持邮箱 (中文)<input name="admin_email_zh" value="<%= settings.admin_email_zh %>"></label>
     <label>Flat shipping (cents)<input type="number" name="shipping_flat_cents" value="<%= settings.shipping_flat_cents %>"></label>
     <label>Free shipping over (cents)<input type="number" name="free_shipping_threshold_cents" value="<%= settings.free_shipping_threshold_cents %>"></label>
+    <input type="hidden" name="maintenance_mode" value="0">
+    <label class="check-line full"><input type="checkbox" name="maintenance_mode" value="1" <%= settings.maintenance_mode === '1' ? 'checked' : '' %>> Maintenance mode（维护模式：前台显示维护页，后台/支付回调/API 正常）</label>
   </div>
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Account retention</h2></div>

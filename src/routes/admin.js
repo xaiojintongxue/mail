@@ -1119,7 +1119,7 @@ router.get('/settings', (req, res) => {
   res.render('admin/settings', { pageTitle: 'Settings', settings: getAllSettings() });
 });
 router.post('/settings', (req, res) => {
-  const keys = ['site_name_en','site_name_zh','site_name_nl','site_name_de','site_name_fr','site_tagline_en','site_tagline_zh','site_tagline_nl','site_tagline_de','site_tagline_fr','site_base_url','currency','inactivity_period',
+  const keys = ['site_name_en','site_name_zh','site_name_nl','site_name_de','site_name_fr','site_tagline_en','site_tagline_zh','site_tagline_nl','site_tagline_de','site_tagline_fr','site_base_url','currency','inactivity_period','maintenance_mode',
     'admin_email_en','admin_email_zh','shipping_flat_cents','free_shipping_threshold_cents','payment_provider','stripe_mode',
     'pay_stripe_enabled','pay_paypal_enabled','pay_worldfirst_enabled','pay_waffopancake_enabled',
     'stripe_secret_key','stripe_webhook_secret','paypal_mode','paypal_client_id','paypal_client_secret',
@@ -1129,10 +1129,16 @@ router.post('/settings', (req, res) => {
     'tracking_provider','tracking_api_key','anti_bot_enabled','anti_bot_rpm',
     'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled',
     'alert_email','monitor_enabled','monitor_site_enabled','monitor_cpu_threshold','monitor_mem_threshold','monitor_disk_threshold'];
+  const prevMaintenance = getSetting('maintenance_mode') === '1';
   for (const key of keys) {
     if (req.body[key] === undefined) continue;
     const value = Array.isArray(req.body[key]) ? req.body[key][req.body[key].length - 1] : req.body[key];
     setSetting(key, String(value).trim());
+  }
+  // Log an explicit, searchable entry when the maintenance toggle flips.
+  const nowMaintenance = getSetting('maintenance_mode') === '1';
+  if (prevMaintenance !== nowMaintenance) {
+    adminLog(req, 'settings', nowMaintenance ? 'Maintenance mode ENABLED' : 'Maintenance mode DISABLED', {});
   }
   const period = getSetting('inactivity_period');
   if (period === 'never') {

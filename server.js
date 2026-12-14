@@ -160,7 +160,10 @@ app.use((req, res, next) => {
   // must NOT block API endpoints or payment webhooks: a 503 to a provider
   // callback would desynchronise orders, and a 503 HTML body to /api/* would
   // break the front-end JS. Static assets stay live so the page still renders.
-  const isMaintenance = process.env.MAINTENANCE === '1';
+  // Enabled from the admin panel (Settings → Maintenance mode) for a clear,
+  // one-click toggle; the MAINTENANCE=1 env var remains as a hard fallback for
+  // when the database itself is being maintained and settings can't be read.
+  const isMaintenance = getSetting('maintenance_mode') === '1' || process.env.MAINTENANCE === '1';
   const exempt = ['/admin', '/api/', '/webhooks/', '/css', '/js', '/uploads', '/assets', '/favicon'].some(p => req.path.startsWith(p));
   if (isMaintenance && !exempt) {
     res.setHeader('Retry-After', '3600');
@@ -284,8 +287,8 @@ require('./src/monitor').start();
 const server = app.listen(PORT, HOST, () => {
   console.log(`Northstar Commerce running at http://localhost:${PORT}`);
   log('info', 'server', `Server started on port ${PORT}`, { node: process.version });
-  if (process.env.MAINTENANCE === '1') {
-    // Loud, searchable marker so a forgotten MAINTENANCE=1 is easy to spot.
+  if (getSetting('maintenance_mode') === '1' || process.env.MAINTENANCE === '1') {
+    // Loud, searchable marker so a forgotten maintenance toggle is easy to spot.
     log('warn', 'server', 'MAINTENANCE MODE IS ON — storefront is showing the upgrade page', {}, '', 'system', 0);
     console.log('[maintenance] MAINTENANCE MODE IS ON — storefront shows the upgrade page.');
   }

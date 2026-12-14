@@ -211,7 +211,7 @@ async function sendSiteDownAlert(r) {
 async function checkSiteAvailability() {
   // Maintenance mode intentionally serves 503 on the storefront; that is an
   // expected state, not an outage, so never alert for it.
-  if (process.env.MAINTENANCE === '1') {
+  if (getSetting('maintenance_mode') === '1' || process.env.MAINTENANCE === '1') {
     if (siteDown) {
       siteDown = false;
       setSetting('monitor_site_down', '0');
