@@ -10,3 +10,4 @@ public/uploads/support-*
 .tmp-*
 .workbuddy/
 *.log
+start-*.bat
