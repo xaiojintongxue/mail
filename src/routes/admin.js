@@ -1069,7 +1069,7 @@ router.post('/settings', (req, res) => {
     'google_client_id','google_client_secret',
     'tracking_provider','tracking_api_key','anti_bot_enabled','anti_bot_rpm',
     'smtp_host','smtp_port','smtp_secure','smtp_user','smtp_password','smtp_from','translation_enabled',
-    'alert_email','monitor_enabled','monitor_cpu_threshold','monitor_mem_threshold','monitor_disk_threshold'];
+    'alert_email','monitor_enabled','monitor_site_enabled','monitor_cpu_threshold','monitor_mem_threshold','monitor_disk_threshold'];
   for (const key of keys) {
     if (req.body[key] === undefined) continue;
     const value = Array.isArray(req.body[key]) ? req.body[key][req.body[key].length - 1] : req.body[key];

@@ -103,8 +103,10 @@
     <label>CPU alert threshold (%)<input type="number" name="monitor_cpu_threshold" value="<%= settings.monitor_cpu_threshold || 85 %>" min="50" max="100"></label>
     <label>Memory alert threshold (%)<input type="number" name="monitor_mem_threshold" value="<%= settings.monitor_mem_threshold || 90 %>" min="50" max="100"></label>
     <label>Disk alert threshold (%)<input type="number" name="monitor_disk_threshold" value="<%= settings.monitor_disk_threshold || 92 %>" min="50" max="100"></label>
+    <input type="hidden" name="monitor_site_enabled" value="0">
+    <label class="check-line"><input type="checkbox" name="monitor_site_enabled" value="1" <%= settings.monitor_site_enabled === '1' ? 'checked' : '' %>> Monitor website availability (alert every 2h while down)</label>
   </div>
-  <p class="muted small">When CPU, memory, disk or load pressure exceed their threshold, an email is sent to the recipient above with the problem and how to resolve it. A continuously-triggering alert is emailed at most once per day.</p>
+  <p class="muted small">When CPU, memory, disk or load pressure exceed their threshold, an email is sent to the recipient above with the problem and how to resolve it. A continuously-triggering alert is emailed at most once per day. If the website becomes unreachable, a separate alert is sent immediately and then every 2 hours until it recovers (a recovery notice is also sent).</p>
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Translation</h2></div>
   <input type="hidden" name="translation_enabled" value="0">
