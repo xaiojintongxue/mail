@@ -121,7 +121,7 @@ function markSent(key) {
 
 function alertText(a) {
   const lines = [
-    `Northstar Commerce — server alert`,
+    `ArvinCommerce — server alert`,
     ``,
     `问题 / Problem: ${a.title}`,
     `${a.problem}`,

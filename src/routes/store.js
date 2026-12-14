@@ -29,7 +29,7 @@ function activeAnnouncement() {
 }
 function flashProducts() {
   const now = utcNow();
-  return db.prepare(`SELECT p.* FROM products p WHERE p.status='active' AND p.flash_active=1
+  return db.prepare(`SELECT p.* FROM products p WHERE p.status='active' AND p.flash_active=1 AND p.flash_price_cents>0
     AND (p.flash_start IS NULL OR p.flash_start<=?) AND (p.flash_end IS NULL OR p.flash_end>=?)
     ORDER BY p.id DESC LIMIT 8`).all(now, now);
 }

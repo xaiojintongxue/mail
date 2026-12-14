@@ -28,6 +28,8 @@
     <% [['6m','6 months'],['1y','1 year (default)'],['2y','2 years'],['3y','3 years'],['never','Never (keep forever)']].forEach(([v,l]) => { %><option value="<%= v %>" <%= settings.inactivity_period === v ? 'selected' : '' %>><%= l %></option><% }) %>
   </select></label>
   <p class="muted small">This value is shown on the login page and in each customer's profile. Cleanup runs once per day.</p>
+  <label>Auto-cancel unpaid orders after<input type="number" name="pending_order_timeout_hours" value="<%= settings.pending_order_timeout_hours || 24 %>" min="1" max="168" style="width:100px"> hours</label>
+  <p class="muted small">Abandoned checkouts are cancelled and their reserved stock is released after this time (default 24h, matching the payment session lifetime).</p>
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Payments</h2></div>
   <div class="form-grid">

@@ -47,7 +47,7 @@ async function stripeCheckout(order, items, req) {
     'line_items[0][quantity]': 1,
     'line_items[0][price_data][currency]': order.currency.toLowerCase(),
     'line_items[0][price_data][unit_amount]': String(order.total_cents),
-    'line_items[0][price_data][product_data][name]': `Order ${order.order_no} - Northstar Supply`
+    'line_items[0][price_data][product_data][name]': `Order ${order.order_no} - ArvinCommerce`
   };
   // Idempotency-Key scoped to the order: repeated checkout attempts within the
   // key's 24h lifetime return the same Checkout Session instead of piling up

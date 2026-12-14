@@ -7,7 +7,7 @@ const { sendPasswordReset } = require('../mail');
 const { t } = require('../i18n');
 
 const router = express.Router();
-const seo = (req, title) => ({ pageTitle: `${title} | ${req.locals?.siteName || 'Northstar Supply'}`, pageDescription: title });
+const seo = (req, title) => ({ pageTitle: `${title} | ${req.locals?.siteName || 'ArvinCommerce'}`, pageDescription: title });
 
 // Build the OAuth callback URL. Prefer the configured site base URL so the
 // value stays identical no matter how the visitor reached the login page

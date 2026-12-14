@@ -30,7 +30,7 @@
 <footer class="site-footer">
   <div class="container footer-grid">
     <div>
-      <div class="footer-brand"><span class="brand-mark">N</span> <%= siteName %></div>
+      <div class="footer-brand"><span class="brand-mark">A</span> <%= siteName %></div>
       <p class="muted"><%= t('footer_about') %></p>
     </div>
     <div>
@@ -46,7 +46,7 @@
       <% if (user) { %><button class="btn-small support-open" id="supportOpen"><%= t('report_problem') %></button><% } %>
     </div>
   </div>
-  <div class="container footer-bottom">© <%= new Date().getFullYear() %> <%= siteName %>. <%= t('right_reserved') %> · <a href="/admin/login"><%= t('admin') %></a></div>
+  <div class="container footer-bottom">© <%= new Date().getFullYear() %> <%= siteName %>. <%= t('right_reserved') %></div>
 </footer>
 <% if (user) { %>
 <div class="modal-backdrop" id="supportModal" aria-hidden="true">

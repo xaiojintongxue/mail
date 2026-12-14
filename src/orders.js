@@ -69,6 +69,18 @@ function cancelPendingOrder(orderId, userId = null) {
   });
 }
 
+// Cancel pending orders older than `hours` and release their reserved stock, so
+// an abandoned checkout can never hold inventory forever.
+function cancelExpiredPendingOrders(hours) {
+  const cutoff = new Date(Date.now() - hours * 3600000).toISOString();
+  const stale = db.prepare("SELECT id FROM orders WHERE status='pending' AND created_at < ?").all(cutoff);
+  let cancelled = 0;
+  for (const o of stale) {
+    if (cancelPendingOrder(o.id)) cancelled++;
+  }
+  return cancelled;
+}
+
 function refundedTotal(paymentId) {
   return db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status='refunded'")
     .get(paymentId).n;
@@ -84,5 +96,5 @@ function updateOrderAfterRefund(orderId, payment) {
 
 module.exports = {
   transaction, effectivePrice, reserveStock, releaseStock, cancelPendingOrder,
-  refundedTotal, updateOrderAfterRefund
+  cancelExpiredPendingOrders, refundedTotal, updateOrderAfterRefund
 };

@@ -275,6 +275,11 @@ function cleanup() {
     }
   }
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Math.floor(Date.now() / 1000));
+  // Cancel abandoned checkouts so reserved stock is released. Timeout matches
+  // the payment session lifetime (Stripe Checkout = 24h); configurable.
+  const pendingHours = Math.max(1, Math.min(168, Number(getSetting('pending_order_timeout_hours')) || 24));
+  const cancelled = require('./src/orders').cancelExpiredPendingOrders(pendingHours);
+  if (cancelled > 0) log('info', 'order', 'Expired pending orders cancelled', { count: cancelled, timeout_hours: pendingHours }, '', 'system', 0);
   // Bound activity-log growth: keep ~1 year and cap the total size (~100 MB).
   require('./src/db').pruneLogs();
 }
@@ -285,7 +290,7 @@ setInterval(cleanup, 24 * 3600 * 1000).unref();
 require('./src/monitor').start();
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`Northstar Commerce running at http://localhost:${PORT}`);
+  console.log(`ArvinCommerce running at http://localhost:${PORT}`);
   log('info', 'server', `Server started on port ${PORT}`, { node: process.version });
   if (getSetting('maintenance_mode') === '1' || process.env.MAINTENANCE === '1') {
     // Loud, searchable marker so a forgotten maintenance toggle is easy to spot.

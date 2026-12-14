@@ -18,7 +18,7 @@ function transport() {
 }
 
 function siteName() {
-  return getSetting('site_name_en') || 'Northstar Commerce';
+  return getSetting('site_name_en') || 'ArvinCommerce';
 }
 
 // Low-level send used by the transactional helpers below.
@@ -45,7 +45,7 @@ async function sendSupportMail({ email, message, imagePath }) {
     from: getSetting('smtp_from') || getSetting('smtp_user') || to,
     to,
     replyTo: email,
-    subject: `[Northstar Support] Question from ${email}`,
+    subject: `[ArvinCommerce Support] Question from ${email}`,
     text: `Customer: ${email}\n\n${message}`,
     attachments
   });
@@ -62,7 +62,7 @@ async function sendAlertMail(subject, text, html) {
   await tx.sendMail({
     from: getSetting('smtp_from') || getSetting('smtp_user') || to,
     to,
-    subject: `[Northstar Alert] ${subject}`,
+    subject: `[ArvinCommerce Alert] ${subject}`,
     text,
     html: html || undefined
   });
