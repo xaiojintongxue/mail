@@ -778,8 +778,15 @@ router.post('/order/:id/refund', asyncRoute(async (req, res) => {
   const payment = db.prepare("SELECT * FROM payments WHERE order_id=? AND status='paid' ORDER BY id DESC LIMIT 1").get(order?.id);
   if (!order || !payment) { setFlash(res, 'error', 'No paid payment found'); return res.redirect('/admin/orders'); }
   const max = db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM refunds WHERE payment_id=? AND status IN ('processing','refunded')").get(payment.id).n;
-  const amount = Math.min(payment.amount_cents - max, Math.round(Number(req.body.amount) * 100) || payment.amount_cents - max);
-  if (amount <= 0) { setFlash(res, 'error', 'Nothing left to refund'); return res.redirect('/admin/order/' + order.id); }
+  const remaining = payment.amount_cents - max;
+  // Empty amount means "full remaining refund"; a zero/negative/invalid value is rejected.
+  let amount;
+  if (req.body.amount === undefined || req.body.amount === '') {
+    amount = remaining;
+  } else {
+    amount = Math.min(remaining, Math.round(Number(req.body.amount) * 100));
+  }
+  if (!Number.isFinite(amount) || amount <= 0) { setFlash(res, 'error', 'Invalid refund amount'); return res.redirect('/admin/order/' + order.id); }
   const reason = String(req.body.reason || '').slice(0, 500);
   const info = db.prepare('INSERT INTO refunds (payment_id,order_id,amount_cents,reason,status,created_at) VALUES (?,?,?,?,\'processing\',?)')
     .run(payment.id, order.id, amount, reason, utcNow());
@@ -898,6 +905,15 @@ router.post('/user/:id/status', (req, res) => {
 });
 router.post('/user/:id/delete', (req, res) => {
   const id = Number(req.params.id);
+  const orderCount = db.prepare('SELECT COUNT(*) n FROM orders WHERE user_id=?').get(id).n;
+  if (orderCount > 0) {
+    // Keep the customer row so their orders stay linked; disable instead of
+    // hard-deleting (same policy as products referenced by orders).
+    db.prepare("UPDATE users SET status='disabled' WHERE id=?").run(id);
+    adminLog(req, 'user', 'Customer with orders disabled instead of deleted', { id, orders: orderCount });
+    setFlash(res, 'error', `This customer has ${orderCount} order(s) and cannot be deleted. Their account has been disabled instead.`);
+    return res.redirect('/admin/users');
+  }
   db.prepare('DELETE FROM users WHERE id=?').run(id);
   db.prepare("DELETE FROM sessions WHERE kind='user' AND ref_id=?").run(id);
   adminLog(req, 'user', 'Customer deleted', { id });
@@ -940,6 +956,10 @@ router.post('/admins/:id/toggle', (req, res) => {
   const id = Number(req.params.id);
   const a = db.prepare('SELECT * FROM admins WHERE id=?').get(id);
   if (a && a.id === req.admin.id && a.active) { setFlash(res, 'error', 'You cannot disable your own account'); return res.redirect('/admin/admins'); }
+  if (a && a.role === 'superadmin' && a.active) {
+    const superCount = db.prepare("SELECT COUNT(*) n FROM admins WHERE role='superadmin' AND active=1").get().n;
+    if (superCount <= 1) { setFlash(res, 'error', 'Cannot disable the last active superadmin'); return res.redirect('/admin/admins'); }
+  }
   if (a) db.prepare('UPDATE admins SET active=? WHERE id=?').run(a.active ? 0 : 1, id);
   adminLog(req, 'security', 'Admin account toggled', { id });
   res.redirect('/admin/admins');
@@ -968,6 +988,11 @@ router.post('/admins/:id/permissions', (req, res) => {
 router.post('/admins/:id/delete', (req, res) => {
   const id = Number(req.params.id);
   if (id === req.admin.id) { setFlash(res, 'error', 'You cannot delete your own account'); return res.redirect('/admin/admins'); }
+  const target = db.prepare('SELECT * FROM admins WHERE id=?').get(id);
+  if (target && target.role === 'superadmin') {
+    const superCount = db.prepare("SELECT COUNT(*) n FROM admins WHERE role='superadmin' AND active=1").get().n;
+    if (superCount <= 1) { setFlash(res, 'error', 'Cannot delete the last active superadmin'); return res.redirect('/admin/admins'); }
+  }
   db.prepare('DELETE FROM admins WHERE id=?').run(id);
   db.prepare("DELETE FROM sessions WHERE kind='admin' AND ref_id=?").run(id);
   adminLog(req, 'security', 'Admin account deleted', { id });

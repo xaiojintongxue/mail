@@ -240,12 +240,14 @@ app.use((req, res) => {
   res.status(404).render('404', { pageTitle: req.t('page_not_found') });
 });
 app.use((err, req, res, next) => {
-  // Handle multer upload errors gracefully
-  if (err && err.name === 'MulterError') {
+  // Handle multer upload errors (including fileFilter rejections) gracefully.
+  const isUploadErr = err && (err.name === 'MulterError' || /only image/i.test(err.message || ''));
+  if (isUploadErr) {
     const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File too large (max 20 MB)' :
       err.code === 'LIMIT_FILE_COUNT' ? 'Too many files (max 10)' :
-      err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Unexpected file field' : err.message;
-    log('warn', 'upload', 'Multer error: ' + err.code, { path: req.path, code: err.code }, clientIp(req));
+      err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Unexpected file field' :
+      /only image/i.test(err.message || '') ? 'Only image files are allowed (JPG/PNG/WEBP/GIF/SVG)' : err.message;
+    log('warn', 'upload', 'Upload error: ' + (err.code || err.message), { path: req.path, code: err.code }, clientIp(req));
     if (req.path.startsWith('/admin')) {
       res.setHeader('Set-Cookie', 'ns_flash=' + Buffer.from(JSON.stringify({ error: msg })).toString('base64url') + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=60');
       return res.redirect(req.headers.referer || '/admin/products');

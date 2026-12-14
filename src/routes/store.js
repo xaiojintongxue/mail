@@ -143,10 +143,11 @@ router.get('/product/:slug', (req, res) => {
 
 router.post('/api/reviews/:id', requireUser, asyncRoute(async (req, res) => {
   const productId = Number(req.params.id);
-  const rating = Math.min(5, Math.max(1, Number(req.body.rating) || 0));
+  const ratingRaw = Number(req.body.rating);
   const body = String(req.body.body || '').trim().slice(0, 2000);
   const title = String(req.body.title || '').trim().slice(0, 120);
-  if (!rating || !body || !title) return res.status(400).json({ error: req.t('err_review_fields') });
+  if (!Number.isInteger(ratingRaw) || ratingRaw < 1 || ratingRaw > 5 || !body || !title) return res.status(400).json({ error: req.t('err_review_fields') });
+  const rating = ratingRaw;
   // Only allow review after order is completed
   const purchasedOrder = db.prepare("SELECT o.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=? AND o.user_id=? AND o.status='completed' ORDER BY o.id DESC LIMIT 1")
     .get(productId, req.user.id);
