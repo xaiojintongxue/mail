@@ -214,22 +214,26 @@
 
   document.querySelectorAll('.translate-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
+      var form = btn.closest('form');
       var from = btn.dataset.from, to = btn.dataset.to;
-      var fields = [['name_' + from, 'name_' + to], ['desc_' + from, 'desc_' + to]];
+      var bases = (btn.dataset.fields || 'name,desc').split(',');
+      var fields = bases.map(function (base) { return [base + '_' + from, base + '_' + to]; });
+      var find = function (name) {
+        return form ? form.querySelector('[name="' + name + '"]') : document.getElementById(name);
+      };
       var pending = fields.filter(function (pair) {
-        var src = document.getElementById(pair[0]);
-        var dst = document.getElementById(pair[1]);
+        var src = find(pair[0]), dst = find(pair[1]);
         return src && dst && src.value.trim() && !dst.value.trim();
       });
       if (!pending.length) return;
       btn.disabled = true; btn.textContent = 'Translating...';
       Promise.all(pending.map(function (pair) {
         var body = new FormData();
-        body.append('text', document.getElementById(pair[0]).value);
+        body.append('text', find(pair[0]).value);
         body.append('from', from); body.append('to', to);
         return fetch('/admin/api/translate', { method: 'POST', body: body, credentials: 'same-origin' })
           .then(function (r) { return r.json(); })
-          .then(function (d) { document.getElementById(pair[1]).value = d.text || ''; });
+          .then(function (d) { find(pair[1]).value = d.text || ''; });
       })).finally(function () { btn.disabled = false; btn.textContent = from === 'zh' ? 'Translate Chinese → English' : 'Translate English → Chinese'; });
     });
   });

@@ -135,11 +135,12 @@ router.use((req, res, next) => {
   next();
 });
 
-async function fillTranslations(body) {
-  for (const [src, dst, from, to] of [['name_en', 'name_zh', 'en', 'zh'], ['name_zh', 'name_en', 'zh', 'en'],
-    ['desc_en', 'desc_zh', 'en', 'zh'], ['desc_zh', 'desc_en', 'zh', 'en']]) {
-    if (!String(body[dst] || '').trim() && String(body[src] || '').trim()) {
-      body[dst] = await translateText(body[src], from, to);
+async function fillTranslations(body, fieldBases = ['name', 'desc']) {
+  for (const base of fieldBases) {
+    for (const [src, dst, from, to] of [[`${base}_en`, `${base}_zh`, 'en', 'zh'], [`${base}_zh`, `${base}_en`, 'zh', 'en']]) {
+      if (!String(body[dst] || '').trim() && String(body[src] || '').trim()) {
+        body[dst] = await translateText(body[src], from, to);
+      }
     }
   }
 }
@@ -624,15 +625,17 @@ router.get('/categories', (req, res) => {
   const categories = db.prepare(`SELECT c.*,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id) product_count FROM categories c ORDER BY c.sort_order`).all();
   res.render('admin/categories', { pageTitle: 'Categories', categories });
 });
-router.post('/category', (req, res) => {
+router.post('/category', asyncRoute(async (req, res) => {
+  await fillTranslations(req.body, ['name', 'description']);
   const slug = String(req.body.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'cat-' + Date.now();
   db.prepare('INSERT INTO categories (slug,name_en,name_zh,description_en,description_zh,sort_order) VALUES (?,?,?,?,?,?)')
     .run(slug, String(req.body.name_en || ''), String(req.body.name_zh || ''),
       String(req.body.description_en || ''), String(req.body.description_zh || ''), Number(req.body.sort_order) || 0);
   adminLog(req, 'product', 'Category created', { slug });
   res.redirect('/admin/categories');
-});
-router.post('/category/:id', (req, res) => {
+}));
+router.post('/category/:id', asyncRoute(async (req, res) => {
+  await fillTranslations(req.body, ['name', 'description']);
   const id = Number(req.params.id);
   const slug = String(req.body.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   db.prepare(`UPDATE categories SET slug=COALESCE(NULLIF(?,'') ,slug),name_en=?,name_zh=?,description_en=?,description_zh=?,sort_order=?,active=? WHERE id=?`)
@@ -641,7 +644,7 @@ router.post('/category/:id', (req, res) => {
       Number(req.body.sort_order) || 0, req.body.active ? 1 : 0, id);
   adminLog(req, 'product', 'Category updated', { id });
   res.redirect('/admin/categories');
-});
+}));
 router.post('/category/:id/delete', (req, res) => {
   const id = Number(req.params.id);
   const count = db.prepare('SELECT COUNT(*) n FROM products WHERE category_id=?').get(id).n;
@@ -943,22 +946,24 @@ router.get('/announcements', (req, res) => {
   res.render('admin/announcements', { pageTitle: 'Announcements', items: db.prepare('SELECT * FROM announcements ORDER BY id DESC').all() });
 });
 
-router.post('/announcements', (req, res) => {
+router.post('/announcements', asyncRoute(async (req, res) => {
+  await fillTranslations(req.body, ['title', 'body']);
   db.prepare(`INSERT INTO announcements (title_en,title_zh,body_en,body_zh,active,start_at,end_at,created_at) VALUES (?,?,?,?,?,?,?,?)`)
     .run(String(req.body.title_en || ''), String(req.body.title_zh || ''), String(req.body.body_en || ''), String(req.body.body_zh || ''),
       req.body.active ? 1 : 0, toUtcIso(req.body.start_at), toUtcIso(req.body.end_at), utcNow());
   adminLog(req, 'content', 'Announcement created', {});
   setFlash(res, 'success', 'Saved');
   res.redirect('/admin/announcements');
-});
-router.post('/announcements/:id', (req, res) => {
+}));
+router.post('/announcements/:id', asyncRoute(async (req, res) => {
+  await fillTranslations(req.body, ['title', 'body']);
   db.prepare(`UPDATE announcements SET title_en=?,title_zh=?,body_en=?,body_zh=?,active=?,start_at=?,end_at=? WHERE id=?`)
     .run(String(req.body.title_en || ''), String(req.body.title_zh || ''), String(req.body.body_en || ''), String(req.body.body_zh || ''),
       req.body.active ? 1 : 0, toUtcIso(req.body.start_at), toUtcIso(req.body.end_at), Number(req.params.id));
   adminLog(req, 'content', 'Announcement updated', { id: Number(req.params.id) });
   setFlash(res, 'success', 'Saved');
   res.redirect('/admin/announcements');
-});
+}));
 router.post('/announcements/:id/delete', (req, res) => {
   db.prepare('DELETE FROM announcements WHERE id=?').run(Number(req.params.id));
   res.redirect('/admin/announcements');
@@ -1193,7 +1198,18 @@ router.get('/system', asyncRoute(async (req, res) => {
   const backups = fs.readdirSync(BACKUP_DIR)
     .filter(n => fs.statSync(path.join(BACKUP_DIR, n)).isDirectory())
     .sort().reverse()
-    .map(name => ({ name, size: dirSize(path.join(BACKUP_DIR, name)) }));
+    .map(name => {
+      const dir = path.join(BACKUP_DIR, name);
+      let meta = null;
+      try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); } catch {}
+      return {
+        name,
+        createdAt: (meta && meta.created_at) || name.replace(/(\d{2})-(\d{2})-(\d{3})Z$/, ':$1:$2.$3Z'),
+        dbSize: (meta && meta.db_size) || 0,
+        uploadsSize: (meta && meta.uploads_size) || 0,
+        totalSize: (meta && meta.total_size) || dirSize(dir)
+      };
+    });
   res.render('admin/system', { pageTitle: 'System', status, backups, backupSize: dirSize(path.join(__dirname, '..', '..')) });
 }));
 function dirSize(dir) {
@@ -1224,9 +1240,24 @@ router.post('/backup', asyncRoute(async (req, res) => {
   }
   try {
     fs.mkdirSync(target, { recursive: true });
-    db.exec(`VACUUM INTO '${path.join(target, 'shop.db').replaceAll("'", "''")}'`);
+    // 1. Full database snapshot.
+    const dbFile = path.join(target, 'shop.db');
+    db.exec(`VACUUM INTO '${dbFile.replaceAll("'", "''")}'`);
+    // 2. Strip operational logs from the backup (logs are not part of the
+    //    business data a restore needs, and can be 100+ MB).
+    const { DatabaseSync } = require('node:sqlite');
+    const backupDb = new DatabaseSync(dbFile);
+    backupDb.exec('DELETE FROM logs; DELETE FROM visitor_log; DELETE FROM webhook_events; DELETE FROM cart_events; DELETE FROM sessions; VACUUM;');
+    backupDb.close();
+    // 3. Copy uploaded images (product photos, support attachments).
     fs.cpSync(UPLOAD_DIR, path.join(target, 'uploads'), { recursive: true });
-    fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify({ created_at: utcNow(), files: dirSize(target), version: '1.0.0' }, null, 2));
+    // 4. Manifest with per-part sizes for a clear admin view.
+    const dbSizeFinal = fs.statSync(dbFile).size;
+    const uploadsSize = dirSize(path.join(target, 'uploads'));
+    fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify({
+      created_at: utcNow(), db_size: dbSizeFinal, uploads_size: uploadsSize,
+      total_size: dbSizeFinal + uploadsSize, version: '1.1.0'
+    }, null, 2));
     adminLog(req, 'backup', 'Backup created', { folder: path.basename(target) });
     res.json({ ok: true, folder: path.basename(target), message: 'Backup created in data/backups/' + path.basename(target) });
   } catch (err) {

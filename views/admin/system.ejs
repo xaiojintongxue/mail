@@ -24,11 +24,16 @@
   <div id="backupResult"></div>
 </section>
 <section class="admin-panel"><div class="panel-head"><h2>Existing backups</h2></div>
-  <div class="table-wrap"><table><thead><tr><th>Folder</th><th>Size</th><th>Actions</th></tr></thead><tbody>
-  <% backups.forEach(b => { %><tr><td><strong><%= b.name %></strong></td><td><%= (b.size / 1024 / 1024).toFixed(1) %> MB</td>
+  <div class="table-wrap"><table><thead><tr><th>备份时间</th><th>数据库</th><th>图片</th><th>总大小</th><th>操作</th></tr></thead><tbody>
+  <% backups.forEach(b => { %><tr>
+    <td><strong><%= time(b.createdAt) %></strong><br><small class="muted"><%= b.name %></small></td>
+    <td><%= (b.dbSize / 1024 / 1024).toFixed(1) %> MB</td>
+    <td><%= (b.uploadsSize / 1024 / 1024).toFixed(1) %> MB</td>
+    <td><strong><%= (b.totalSize / 1024 / 1024).toFixed(1) %> MB</strong></td>
     <td><div class="row-actions"><a class="btn-tiny" href="/admin/backup/download/<%= b.name %>">Download DB</a>
       <form method="post" action="/admin/backup/delete/<%= b.name %>" onsubmit="return confirm('Delete this backup?')"><button class="btn-tiny danger">Delete</button></form></div></td></tr><% }) %>
   </tbody></table></div>
   <% if (!backups.length) { %><p class="muted">No backups yet.</p><% } %>
+  <p class="muted small">Each backup contains the full database (products, orders, payments, customers, settings) and all uploaded images. Operational logs are excluded to keep backups small.</p>
 </section>
 <%- include('../partials/admin-foot') %>
