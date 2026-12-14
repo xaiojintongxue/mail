@@ -15,7 +15,7 @@
   </form>
   <div class="table-wrap"><table><thead><tr><th>Time</th><th>Level</th><th>Category</th><th>Message</th><th>Actor</th><th>IP</th></tr></thead><tbody>
   <% logs.forEach(l => { %><tr>
-    <td><%= l.created_at.slice(0,19).replace('T',' ') %></td>
+    <td><%= time(l.created_at) %></td>
     <td><span class="level level-<%= l.level %>"><%= l.level %></span></td>
     <td><%= l.category %></td><td><%= l.message %><% if (l.meta_json && l.meta_json !== '{}') { %><details><summary>details</summary><pre><%= l.meta_json %></pre></details><% } %></td>
     <td><%= l.actor_type %> #<%= l.actor_id || '-' %></td><td><small><%= l.ip %></small></td>

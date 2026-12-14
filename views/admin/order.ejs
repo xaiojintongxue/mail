@@ -36,7 +36,7 @@
 
 <section class="admin-panel"><div class="panel-head"><h2>Payments & refunds</h2></div>
   <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Intent</th><th>Amount</th><th>Status</th><th>Mode</th><th>Date</th></tr></thead><tbody>
-  <% payments.forEach(p => { %><tr><td><%= p.provider %></td><td><small><%= p.intent_id %></small></td><td><%= money(p.amount_cents) %></td><td><span class="badge badge-<%= p.status %>"><%= p.status %></span></td><td><%= p.mode %></td><td><%= p.created_at.slice(0, 16).replace('T',' ') %></td></tr><% }) %>
+  <% payments.forEach(p => { %><tr><td><%= p.provider %></td><td><small><%= p.intent_id %></small></td><td><%= money(p.amount_cents) %></td><td><span class="badge badge-<%= p.status %>"><%= p.status %></span></td><td><%= p.mode %></td><td><%= time(p.created_at) %></td></tr><% }) %>
   </tbody></table></div>
   <% refunds.forEach(r => { %><div class="retention-note">Refund <%= money(r.amount_cents) %> · <%= r.status %> · <%= r.created_at.slice(0,10) %> · <%= r.reason %></div><% }) %>
   <form method="post" action="/admin/order/<%= order.id %>/refund" class="form-grid refund-form" onsubmit="return confirm('Issue refund through the payment provider?')">
@@ -51,10 +51,10 @@
     <label>Status<input name="status" placeholder="In transit"></label>
     <label>Description<input name="description" placeholder="Parcel left sorting center" required></label>
     <label>Location<input name="location" placeholder="Frankfurt, DE"></label>
-    <label>Time<input name="event_time" placeholder="<%= new Date().toISOString() %>"></label>
+    <label>Time<input name="event_time" placeholder="<%= time(new Date().toISOString()) %>"></label>
     <div class="full"><button class="btn btn-primary btn-sm">Add event</button></div>
   </form>
-  <ol class="timeline compact"><% events.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> · <%= e.event_time.slice(0,16).replace('T',' ') %> · <%= e.source %></small></div></li><% }) %></ol>
+  <ol class="timeline compact"><% events.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> · <%= time(e.event_time) %> · <%= e.source %></small></div></li><% }) %></ol>
 </section>
 
 <% if (returns.length) { %><section class="admin-panel"><div class="panel-head"><h2>Related returns</h2></div><% returns.forEach(r => { %><p><a href="/admin/return/<%= r.id %>"><%= r.rma_no %></a> · <%= statusLabel(r.status, lang) %></p><% }) %></section><% } %>

@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const catalog = require('./catalog');
+const { amsterdamToday } = require('./tz');
 
 const DATA_DIR = process.env.NORTHSTAR_DATA_DIR ? path.resolve(process.env.NORTHSTAR_DATA_DIR) : path.join(__dirname, '..', 'data');
 const UPLOAD_DIR = process.env.NORTHSTAR_UPLOAD_DIR ? path.resolve(process.env.NORTHSTAR_UPLOAD_DIR) : path.join(__dirname, '..', 'public', 'uploads');
@@ -458,7 +459,7 @@ function consumePasswordResetToken(token) {
 }
 
 function touchStat(field, amount = 1, categoryName = '') {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = amsterdamToday();
   db.prepare(`INSERT INTO daily_stats (stat_date,${field}) VALUES (?,?)
     ON CONFLICT(stat_date) DO UPDATE SET ${field}=${field}+excluded.${field}`).run(today, amount);
   if (field === 'visits') touchHourly('visits', amount);
@@ -472,7 +473,7 @@ function touchStat(field, amount = 1, categoryName = '') {
 }
 
 function touchCategory(categoryName) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = amsterdamToday();
   const row = db.prepare('SELECT category_json FROM daily_stats WHERE stat_date=?').get(today);
   let obj = {};
   try { obj = JSON.parse(row?.category_json || '{}'); } catch {}
@@ -491,7 +492,7 @@ function touchHourly(field, amount = 1, productId = 0) {
   }
 }
 function touchProductView(productId, categoryName) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = amsterdamToday();
   db.prepare(`INSERT INTO product_daily_stats (stat_date,product_id,views) VALUES (?,?,1)
     ON CONFLICT(stat_date,product_id) DO UPDATE SET views=views+1`).run(today, productId);
   touchHourly('views', 1, productId);
@@ -502,7 +503,7 @@ function trackCartEvent(userId, eventType) {
 }
 function trackVisitor(ip, userId, country, device) {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = amsterdamToday();
     const exists = db.prepare('SELECT id FROM visitor_log WHERE ip=? AND user_id=? AND substr(visited_at,1,10)=?').get(ip || '', userId || 0, today);
     if (!exists) db.prepare('INSERT INTO visitor_log (ip,user_id,country,device,visited_at) VALUES (?,?,?,?,?)').run(ip || '', userId || 0, country || '', device || '', new Date().toISOString());
     db.prepare(`INSERT INTO daily_stats (stat_date,visits) VALUES (?,1)

@@ -6,6 +6,7 @@
 const os = require('node:os');
 const { db, getSetting, setSetting, log } = require('./db');
 const { sendAlertMail } = require('./mail');
+const { amsterdamTime, amsterdamToday } = require('./util');
 
 let lastCpu = cpuSample();
 function cpuSample() {
@@ -110,11 +111,11 @@ function evaluate() {
 // De-duplication: store `monitor_last_<key>_<date>` so each alert fires at most
 // once per calendar day (UTC).
 function shouldSend(key) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = amsterdamToday();
   return getSetting(`monitor_last_${key}`) !== today;
 }
 function markSent(key) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = amsterdamToday();
   setSetting(`monitor_last_${key}`, today);
 }
 
@@ -128,7 +129,7 @@ function alertText(a) {
     `如何处理 / How to resolve:`,
     `${a.action}`,
     ``,
-    `时间 / Time: ${new Date().toISOString()}`,
+    `时间 / Time: ${amsterdamTime(new Date().toISOString())} (Amsterdam)`,
     `Severity: ${a.severity}`,
     ``,
     `This alert is sent once per day while the condition persists.`
@@ -142,7 +143,7 @@ function alertHtml(a) {
   return [
     `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:auto;color:#1f2937;line-height:1.6">`,
     `<h2 style="color:${color};margin:0 0 4px">[${String(a.severity).toUpperCase()}] ${a.title}</h2>`,
-    `<p style="color:#6b7280;font-size:13px;margin:0 0 16px">时间 / Time: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} (UTC)</p>`,
+    `<p style="color:#6b7280;font-size:13px;margin:0 0 16px">时间 / Time: ${amsterdamTime(new Date().toISOString())} (Amsterdam)</p>`,
     `<h3 style="margin:16px 0 6px;font-size:14px;color:#374151">问题 / Problem</h3>`,
     `<p style="margin:0">${a.problem}</p>`,
     `<h3 style="margin:16px 0 6px;font-size:14px;color:#374151">恢复措施 / How to resolve</h3>`,

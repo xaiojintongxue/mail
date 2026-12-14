@@ -13,7 +13,7 @@
       <td><%= money(o.total_cents) %></td>
       <td><span class="badge badge-<%= o.status %>"><%= statusLabel(o.status, lang) %></span></td>
       <td><%= o.tracking_no || '-' %></td>
-      <td><%= o.created_at.slice(0, 16).replace('T', ' ') %></td>
+      <td><%= time(o.created_at) %></td>
       <td><a class="btn-tiny" href="/admin/order/<%= o.id %>">Open</a></td>
     </tr>
   <% }) %>

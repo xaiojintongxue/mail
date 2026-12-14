@@ -2,7 +2,7 @@
 <main class="container section page-top">
   <a class="back-link" href="/account/orders">← <%= t('orders') %></a>
   <div class="order-title">
-    <div><h1><%= order.order_no %></h1><p class="muted"><%= t('order_placed') %>: <%= order.created_at.slice(0, 16).replace('T', ' ') %></p></div>
+    <div><h1><%= order.order_no %></h1><p class="muted"><%= t('order_placed') %>: <%= time(order.created_at) %></p></div>
     <span class="badge badge-<%= order.status %>"><%= t(order.status) %></span>
   </div>
   <div class="account-layout">

@@ -18,8 +18,8 @@
     <div class="full flash-box">
       <label class="check-line"><input type="checkbox" name="flash_active" value="1" <%= product && product.flash_active ? 'checked' : '' %>> Enable flash sale (shows on homepage)</label>
       <label>Flash price (EUR)<input type="number" step="0.01" min="0" name="flash_price" value="<%= product ? (product.flash_price_cents / 100).toFixed(2) : '0.00' %>"></label>
-      <label>Start<input type="datetime-local" name="flash_start" value="<%= product && product.flash_start ? product.flash_start.slice(0, 16) : '' %>"></label>
-      <label>End<input type="datetime-local" name="flash_end" value="<%= product && product.flash_end ? product.flash_end.slice(0, 16) : '' %>"></label>
+      <label>Start<input type="datetime-local" name="flash_start" value="<%= product && product.flash_start ? time(product.flash_start).slice(0, 16).replace(' ', 'T') : '' %>"></label>
+      <label>End<input type="datetime-local" name="flash_end" value="<%= product && product.flash_end ? time(product.flash_end).slice(0, 16).replace(' ', 'T') : '' %>"></label>
     </div>
     <div class="full">
       <label>Images (up to 6, JPG/PNG/WEBP/SVG, 20 MB each)<input type="file" id="productImages" name="images" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" multiple></label>

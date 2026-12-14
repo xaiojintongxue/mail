@@ -27,7 +27,7 @@
       </div>
       <div class="meta-list">
         <div><span><%= t('registered') %></span><strong><%= user.created_at.slice(0, 10) %></strong></div>
-        <div><span><%= t('last_login') %></span><strong><%= user.last_login_at ? user.last_login_at.slice(0, 16).replace('T', ' ') : '-' %></strong></div>
+        <div><span><%= t('last_login') %></span><strong><%= user.last_login_at ? time(user.last_login_at) : '-' %></strong></div>
         <div><span><%= t('status') %></span><strong><%= user.status %></strong></div>
       </div>
       <div class="retention-note">ℹ <%= t('account_deleted_notice') %> <%= t('retention_notice', { period: periodLabel }) %></div>

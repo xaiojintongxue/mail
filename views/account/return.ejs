@@ -12,7 +12,7 @@
         <div class="meta-list">
           <div><span><%= t('return_reason') %></span><strong><%= r.reason %></strong></div>
           <div><span><%= t('return_status') %></span><strong><%= t(r.status) %></strong></div>
-          <div><span><%= t('date') %></span><strong><%= r.created_at.slice(0, 16).replace('T', ' ') %></strong></div>
+          <div><span><%= t('date') %></span><strong><%= time(r.created_at) %></strong></div>
           <% if (r.carrier) { %><div><span><%= t('carrier') %></span><strong><%= r.carrier %></strong></div><% } %>
           <% if (r.tracking_no) { %><div><span><%= t('tracking_number') %></span><strong><%= r.tracking_no %></strong></div><% } %>
           <% if (r.admin_note) { %><div><span><%= t('details') %></span><strong><%= r.admin_note %></strong></div><% } %>

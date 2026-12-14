@@ -47,7 +47,7 @@
   <% rows.forEach(r => { %>
     <% const mismatch = r.pay_status === 'paid' && r.total_cents != null && Number(r.total_cents) !== Number(r.amount_cents); %>
     <tr<%= mismatch ? ' class="recon-mismatch"' : '' %>>
-      <td><%= (r.paid_at || r.pay_created_at).slice(0, 19).replace('T', ' ') %></td>
+      <td><%= time(r.paid_at || r.pay_created_at) %></td>
       <td><span class="badge badge-<%= r.provider %>"><%= r.provider %></span></td>
       <td><small><%= r.intent_id || '-' %></small></td>
       <td><a href="/admin/order/<%= r.order_id %>"><strong><%= r.order_no %></strong></a></td>
@@ -82,7 +82,7 @@ function showRecon(id) {
         return '<tr><td>' + name + '</td><td>' + (it.qty) + '</td><td>' + (it.price_cents / 100).toFixed(2) + '</td><td>' + ((it.price_cents * it.qty) / 100).toFixed(2) + '</td></tr>';
       }).join('');
       var refunds = (d.refunds || []).map(function (r) {
-        return '<li>' + r.status + ' — ' + (r.amount_cents / 100).toFixed(2) + '（' + (r.reason || '-') + '）' + r.created_at.slice(0, 16).replace('T', ' ') + '</li>';
+        return '<li>' + r.status + ' — ' + (r.amount_cents / 100).toFixed(2) + '（' + (r.reason || '-') + '）' + (r.created_at_local || '') + '</li>';
       }).join('');
       var mismatch = d.order && d.payment && d.payment.status === 'paid' && Number(d.order.total_cents) !== Number(d.payment.amount_cents)
         ? '<dt>对账</dt><dd style="color:#b91c1c;font-weight:600">金额不符（支付 ' + (d.payment.amount_cents / 100).toFixed(2) + ' vs 订单 ' + (d.order.total_cents / 100).toFixed(2) + '）</dd>' : '';
@@ -94,7 +94,7 @@ function showRecon(id) {
         mismatch +
         '<dt>渠道</dt><dd>' + d.payment.provider + '（' + (d.payment.mode || '-') + '）</dd>' +
         '<dt>交易号</dt><dd>' + (d.payment.intent_id || '-') + '</dd>' +
-        '<dt>支付时间</dt><dd>' + ((d.payment.paid_at || d.payment.created_at).slice(0, 19).replace('T', ' ')) + '</dd>' +
+        '<dt>支付时间</dt><dd>' + (d.payment.paid_at_local || d.payment.created_at_local || '') + '</dd>' +
         '<dt>客户</dt><dd>' + (d.order ? d.order.email : '-') + '</dd>' +
         '</dl>' +
         '<h3>商品明细</h3><table class="admin-table"><thead><tr><th>商品</th><th>数量</th><th>单价</th><th>小计</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">无</td></tr>') + '</tbody></table>' +

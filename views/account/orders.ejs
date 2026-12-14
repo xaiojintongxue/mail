@@ -8,7 +8,7 @@
       <% orders.forEach(o => { %>
         <div class="order-card">
           <div class="order-card-head">
-            <div><strong><%= o.order_no %></strong><small class="muted"><%= t('order_placed') %>: <%= o.created_at.slice(0, 16).replace('T', ' ') %></small></div>
+            <div><strong><%= o.order_no %></strong><small class="muted"><%= t('order_placed') %>: <%= time(o.created_at) %></small></div>
             <span class="badge badge-<%= o.status %>"><%= t(o.status) %></span>
           </div>
           <div class="order-card-foot">

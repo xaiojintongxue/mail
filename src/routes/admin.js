@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
 const { db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings, hashPassword, verifyPassword, log } = require('../db');
-const { requireAdmin, setFlash, clientIp, utcNow, parseJson, asyncRoute, loginAllowed, recordLoginFailure, clearLoginFailures } = require('../util');
+const { requireAdmin, setFlash, clientIp, utcNow, parseJson, asyncRoute, loginAllowed, recordLoginFailure, clearLoginFailures, amsterdamToUtc, amsterdamTime } = require('../util');
 const { CARRIERS, carrierById, addTrackingEvent } = require('../shipping');
 const { refundPayment } = require('../payments');
 const { transaction, reserveStock, releaseStock, updateOrderAfterRefund } = require('../orders');
@@ -144,9 +144,9 @@ async function fillTranslations(body) {
   }
 }
 function toUtcIso(localDatetime) {
-  if (!localDatetime) return null;
-  const d = new Date(localDatetime);
-  return isNaN(d.getTime()) ? null : d.toISOString();
+  // Admin-entered datetimes (flash sale / announcement schedule) are in the
+  // shop timezone (Amsterdam); convert to UTC for storage.
+  return amsterdamToUtc(localDatetime);
 }
 function adminLog(req, category, message, meta = {}) {
   log('info', category, message, meta, clientIp(req), 'admin', req.admin.id);
@@ -1084,7 +1084,14 @@ router.get('/api/reconciliation/:paymentId', (req, res) => {
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(payment.order_id);
   const refunds = db.prepare('SELECT * FROM refunds WHERE payment_id=? ORDER BY id').all(id);
   const events = db.prepare('SELECT * FROM webhook_events WHERE provider=? ORDER BY id DESC LIMIT 10').all(payment.provider);
-  res.json({ payment, order, items, refunds, events: events.map(e => ({ id: e.id, event_id: e.event_id, created_at: e.created_at })) });
+  // Attach Amsterdam-local display times so the client JS shows the shop timezone.
+  res.json({
+    payment: { ...payment, paid_at_local: amsterdamTime(payment.paid_at), created_at_local: amsterdamTime(payment.created_at) },
+    order: order ? { ...order, paid_at_local: amsterdamTime(order.paid_at), created_at_local: amsterdamTime(order.created_at) } : null,
+    items,
+    refunds: refunds.map(r => ({ ...r, created_at_local: amsterdamTime(r.created_at) })),
+    events: events.map(e => ({ id: e.id, event_id: e.event_id, created_at: e.created_at, created_at_local: amsterdamTime(e.created_at) }))
+  });
 });
 
 router.get('/logs', (req, res) => {

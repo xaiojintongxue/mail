@@ -20,7 +20,7 @@
   </section>
 </div>
 <section class="admin-panel"><div class="panel-head"><h2>Refund history</h2></div>
-  <% refunds.forEach(f => { %><div class="retention-note"><%= money(f.amount_cents) %> · <%= f.status %> · <%= f.provider_ref %> · <%= f.created_at.slice(0,16).replace('T',' ') %></div><% }) %>
+  <% refunds.forEach(f => { %><div class="retention-note"><%= money(f.amount_cents) %> · <%= f.status %> · <%= f.provider_ref %> · <%= time(f.created_at) %></div><% }) %>
   <% if (!refunds.length) { %><p class="muted">No refunds recorded.</p><% } %>
 </section>
 <%- include('../partials/admin-foot') %>

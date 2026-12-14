@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { db, getSetting, log } = require('./db');
 const { getLang, t, periodLabel, money, siteName, LANGUAGES } = require('./i18n');
+const { SHOP_TIMEZONE, amsterdamTime, amsterdamToUtc, amsterdamToday } = require('./tz');
 
 const USER_COOKIE = 'ns_sid';
 const ADMIN_COOKIE = 'ns_admin_sid';
@@ -116,6 +117,7 @@ function sessionMiddleware(req, res, next) {
   res.locals.periodLabel = periodLabel(getSetting('inactivity_period'), req.lang);
   res.locals.currency = getSetting('currency') || 'EUR';
   res.locals.money = (cents) => money(cents, getSetting('currency'));
+  res.locals.time = amsterdamTime; // all displayed times in Amsterdam timezone
   res.locals.flash = req.flash;
   res.locals.query = req.query;
   res.locals.parseJson = parseJson;
@@ -291,5 +293,6 @@ module.exports = {
   sessionMiddleware, rateLimiter, botFilter, originCheck, honeypot, clientIp,
   requireUser, requireAdmin, asyncRoute, parseJson, randomOrderNo, randomRmaNo, safeRedirect, utcNow,
   setFlash, escapeHtml, clientGeo, deviceInfo, countryFromRequest, USER_COOKIE, ADMIN_COOKIE, LANG_COOKIE,
-  loginAllowed, recordLoginFailure, clearLoginFailures
+  loginAllowed, recordLoginFailure, clearLoginFailures,
+  SHOP_TIMEZONE, amsterdamTime, amsterdamToUtc, amsterdamToday
 };

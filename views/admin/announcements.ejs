@@ -9,8 +9,8 @@
       <label>Title (中文)<input name="title_zh" value="<%= a.title_zh %>"></label>
       <label class="full">Body (EN)<textarea name="body_en" rows="2"><%= a.body_en %></textarea></label>
       <label class="full">Body (中文)<textarea name="body_zh" rows="2"><%= a.body_zh %></textarea></label>
-      <label>Start<input type="datetime-local" name="start_at" value="<%= a.start_at ? a.start_at.slice(0,16) : '' %>"></label>
-      <label>End<input type="datetime-local" name="end_at" value="<%= a.end_at ? a.end_at.slice(0,16) : '' %>"></label>
+      <label>Start<input type="datetime-local" name="start_at" value="<%= a.start_at ? time(a.start_at).slice(0, 16).replace(' ', 'T') : '' %>"></label>
+      <label>End<input type="datetime-local" name="end_at" value="<%= a.end_at ? time(a.end_at).slice(0, 16).replace(' ', 'T') : '' %>"></label>
       <label class="check-line"><input type="checkbox" name="active" value="1" <%= a.active ? 'checked' : '' %>> Active</label>
       <div class="row-actions"><button class="btn btn-primary btn-sm">Save</button>
         <button class="btn-tiny danger" form="del-ann-<%= a.id %>">Delete</button></div>
