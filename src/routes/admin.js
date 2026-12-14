@@ -954,7 +954,9 @@ router.post('/reviews/:id/delete', (req, res) => {
 // ── Reconciliation (账单对账) ──
 // Matches every payment against its order, line items and refunds so a finance
 // operator can verify "who paid how much, when, for what, via which channel".
-router.get('/reconciliation', (req, res) => {
+// Totals are aggregated in SQL (not from the paged rows) so they stay correct
+// regardless of the 500-row display limit.
+function reconciliationFilters(req) {
   const from = String(req.query.from || '');
   const to = String(req.query.to || '');
   const provider = String(req.query.provider || '');
@@ -964,30 +966,87 @@ router.get('/reconciliation', (req, res) => {
   if (from) { conditions.push('o.paid_at >= ?'); params.push(toUtcIso(from + 'T00:00:00') || from); }
   if (to) { conditions.push('o.paid_at <= ?'); params.push(toUtcIso(to + 'T23:59:59') || to); }
   if (provider) { conditions.push('p.provider = ?'); params.push(provider); }
-  if (status) { conditions.push('p.status = ?'); params.push(status); }
   if (q) { conditions.push('(o.order_no LIKE ? OR o.email LIKE ? OR u.name LIKE ? OR p.intent_id LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
-  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  return { from, to, provider, status, q, conditions, params };
+}
+router.get('/reconciliation', (req, res) => {
+  const f = reconciliationFilters(req);
+  const JOIN = 'FROM payments p LEFT JOIN orders o ON o.id=p.order_id LEFT JOIN users u ON u.id=o.user_id';
+
+  // Payment totals (respects the status filter, aggregated in full).
+  const payConds = [...f.conditions], payParams = [...f.params];
+  if (f.status) { payConds.push('p.status = ?'); payParams.push(f.status); }
+  const payWhere = payConds.length ? 'WHERE ' + payConds.join(' AND ') : '';
+  const agg = db.prepare(`SELECT
+      COUNT(*) AS total_count,
+      SUM(CASE WHEN p.status='paid' THEN 1 ELSE 0 END) AS paid_count,
+      SUM(CASE WHEN p.status='paid' THEN p.amount_cents ELSE 0 END) AS paid_cents,
+      SUM(CASE WHEN p.status='failed' THEN 1 ELSE 0 END) AS failed_count,
+      SUM(CASE WHEN p.status='created' THEN 1 ELSE 0 END) AS created_count
+    ${JOIN} ${payWhere}`).get(...payParams);
+
+  // Refund totals (status filter is a payment dimension, so it is excluded here;
+  // only actual refunds in processing/refunded are counted).
+  const refundConds = [...f.conditions, "r.status IN ('processing','refunded')"];
+  const refundAgg = db.prepare(`SELECT
+      COALESCE(SUM(r.amount_cents),0) AS refunded_cents, COUNT(*) AS refund_count
+    FROM refunds r JOIN payments p ON p.id=r.payment_id LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN users u ON u.id=o.user_id
+    WHERE ${refundConds.join(' AND ')}`).get(...f.params);
+
+  // Per-channel breakdown.
+  const where = f.conditions.length ? 'WHERE ' + f.conditions.join(' AND ') : '';
+  const byProvider = db.prepare(`SELECT p.provider,
+      COUNT(*) AS total_count,
+      SUM(CASE WHEN p.status='paid' THEN 1 ELSE 0 END) AS paid_count,
+      SUM(CASE WHEN p.status='paid' THEN p.amount_cents ELSE 0 END) AS paid_cents
+    ${JOIN} ${where} GROUP BY p.provider ORDER BY paid_cents DESC`).all(...f.params);
+
   const rows = db.prepare(`SELECT p.id AS payment_id, p.provider, p.intent_id, p.amount_cents, p.currency,
       p.status AS pay_status, p.mode, p.created_at AS pay_created_at, o.paid_at AS paid_at,
       o.id AS order_id, o.order_no, o.email, o.total_cents, o.status AS order_status, o.created_at AS order_created_at,
       u.name AS customer_name, u.id AS customer_id
-    FROM payments p
-    LEFT JOIN orders o ON o.id = p.order_id
-    LEFT JOIN users u ON u.id = o.user_id
-    ${where} ORDER BY COALESCE(o.paid_at, p.created_at) DESC LIMIT 500`).all(...params);
+    ${JOIN} ${payWhere} ORDER BY COALESCE(o.paid_at, p.created_at) DESC LIMIT 500`).all(...payParams);
+
   const providers = db.prepare('SELECT DISTINCT provider FROM payments ORDER BY provider').all().map(r => r.provider);
+  const paidCents = agg.paid_cents || 0;
+  const refundedCents = refundAgg.refunded_cents || 0;
   const totals = {
-    paid_cents: 0, refunded_cents: 0, count: rows.length, gross_cents: 0
+    total_count: agg.total_count || 0,
+    paid_count: agg.paid_count || 0,
+    paid_cents: paidCents,
+    failed_count: agg.failed_count || 0,
+    created_count: agg.created_count || 0,
+    refunded_cents: refundedCents,
+    refund_count: refundAgg.refund_count || 0,
+    net_cents: paidCents - refundedCents
   };
-  for (const r of rows) {
-    if (r.pay_status === 'paid') totals.paid_cents += r.amount_cents;
-    totals.gross_cents += r.amount_cents;
-  }
   res.render('admin/reconciliation', {
-    pageTitle: 'Reconciliation', rows, providers,
-    filter: { from, to, provider, status, q }, totals,
+    pageTitle: 'Reconciliation', rows, providers, byProvider,
+    filter: { from: f.from, to: f.to, provider: f.provider, status: f.status, q: f.q }, totals,
     statusLabel, money: res.locals.money
   });
+});
+
+// CSV export for external audit / finance tooling. Same filters, full result set.
+router.get('/reconciliation/export', (req, res) => {
+  const f = reconciliationFilters(req);
+  const payConds = [...f.conditions], payParams = [...f.params];
+  if (f.status) { payConds.push('p.status = ?'); payParams.push(f.status); }
+  const payWhere = payConds.length ? 'WHERE ' + payConds.join(' AND ') : '';
+  const rows = db.prepare(`SELECT p.id AS payment_id, p.provider, p.intent_id, p.amount_cents, p.currency,
+      p.status AS pay_status, p.mode, p.created_at AS pay_created_at, o.paid_at AS paid_at,
+      o.order_no, o.email, o.total_cents, o.status AS order_status, u.name AS customer_name
+    FROM payments p LEFT JOIN orders o ON o.id=p.order_id LEFT JOIN users u ON u.id=o.user_id
+    ${payWhere} ORDER BY COALESCE(o.paid_at, p.created_at) DESC LIMIT 10000`).all(...payParams);
+  const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const header = ['paid_at', 'provider', 'intent_id', 'order_no', 'customer_name', 'email', 'amount', 'currency', 'pay_status', 'order_status', 'order_total', 'amount_mismatch'].map(esc).join(',');
+  const lines = rows.map(r => {
+    const mismatch = r.pay_status === 'paid' && r.total_cents != null && Number(r.total_cents) !== Number(r.amount_cents) ? 'YES' : '';
+    return [r.paid_at, r.provider, r.intent_id, r.order_no, r.customer_name, r.email, (r.amount_cents / 100).toFixed(2), r.currency, r.pay_status, r.order_status, (r.total_cents / 100).toFixed(2), mismatch].map(esc).join(',');
+  });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="reconciliation-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send('\uFEFF' + [header, ...lines].join('\r\n'));
 });
 
 router.get('/api/reconciliation/:paymentId', (req, res) => {

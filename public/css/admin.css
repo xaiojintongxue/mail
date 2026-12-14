@@ -73,6 +73,10 @@ td pre{font-size:.7rem;background:#f6f7f5;padding:8px;border-radius:6px;white-sp
 .badge.badge-active,.badge.badge-visible{background:#27ae60!important;color:#fff!important}
 .badge.badge-hidden,.badge.badge-disabled{background:#bdc3c7!important;color:#fff!important}
 .badge.badge-failed{background:#c0392b!important;color:#fff!important}
+.badge.badge-error{background:#c0392b!important;color:#fff!important;font-weight:800}
+.badge.badge-created{background:#e8eef5!important;color:#356083!important}
+tr.recon-mismatch{background:#fdf0ef!important}
+tr.recon-mismatch td{background:transparent!important}
 .badge.badge-approved{background:#27ae60!important;color:#fff!important}
 .badge.badge-rejected{background:#c0392b!important;color:#fff!important}
 .badge.badge-received{background:#2980b9!important;color:#fff!important}
