@@ -9,7 +9,7 @@
         <div class="panel review-item">
           <div><strong class="stars"><% for(let i=1;i<=5;i++) { %><%= i <= r.rating ? '★' : '☆' %><% } %></strong> <strong><%= r.title %></strong></div>
           <p><%= r.body %></p>
-          <small class="muted"><%= lang === 'zh' ? r.name_zh : r.name_en %> · <%= r.created_at.slice(0, 10) %> · <%= r.status === 'visible' ? t('review_visible') : t('review_pending_note') %></small>
+          <small class="muted"><%= lang === 'zh' ? (r.name_zh || r.name_en) : r.name_en %> · <%= r.created_at.slice(0, 10) %> · <%= r.status === 'visible' ? t('review_visible') : t('review_pending_note') %></small>
         </div>
       <% }) %>
     </div>

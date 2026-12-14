@@ -19,7 +19,7 @@
               <option value="">— <%= t('return_items') %> —</option>
               <% returnableItems.forEach(i => { %>
                 <option value="<%= i.id %>" <%= i.age_days > 30 ? 'disabled' : '' %>>
-                  <%= lang === 'zh' ? i.name_zh : i.name_en %> × <%= i.qty %> · <%= i.order_no %> · <%= i.created_at.slice(0, 10) %><%= i.age_days > 30 ? ' — ' + t('expired') : '' %>
+                  <%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %> × <%= i.qty %> · <%= i.order_no %> · <%= i.created_at.slice(0, 10) %><%= i.age_days > 30 ? ' — ' + t('expired') : '' %>
                 </option>
               <% }) %>
             </select>

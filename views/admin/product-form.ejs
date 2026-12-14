@@ -2,7 +2,7 @@
 <section class="admin-panel">
   <div class="panel-head"><h2><%= product ? 'Edit product #' + product.id : 'New product' %></h2><a href="/admin/products">← Products</a></div>
   <form method="post" action="<%= product ? '/admin/product/' + product.id : '/admin/product' %>" enctype="multipart/form-data" class="form-grid">
-    <label>Name (English)<input id="name_en" name="name_en" value="<%= product ? product.name_en : '' %>"></label>
+    <label>Name (English)<input id="name_en" name="name_en" value="<%= product ? product.name_en : '' %>" required></label>
     <label>Name (中文)<input id="name_zh" name="name_zh" value="<%= product ? product.name_zh : '' %>"></label>
     <div class="full row-actions"><button type="button" class="btn-tiny translate-btn" data-from="zh" data-to="en">Translate Chinese → English</button><button type="button" class="btn-tiny translate-btn" data-from="en" data-to="zh">Translate English → Chinese</button></div>
     <label class="full">Description (English)<textarea id="desc_en" name="desc_en" rows="3"><%= product ? product.desc_en : '' %></textarea></label>

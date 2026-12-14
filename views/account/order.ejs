@@ -14,7 +14,7 @@
           <% items.forEach(i => { %>
             <div class="line-item">
               <% if (i.image) { %><img src="<%= i.image %>" alt=""><% } %>
-              <div class="line-info"><strong><%= lang === 'zh' ? i.name_zh : i.name_en %></strong><small class="muted"><%= t('qty') %>: <%= i.qty %></small></div>
+              <div class="line-info"><strong><%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %></strong><small class="muted"><%= t('qty') %>: <%= i.qty %></small></div>
               <strong><%= money(i.price_cents * i.qty) %></strong>
             </div>
           <% }) %>
@@ -69,7 +69,7 @@
         <% items.forEach(i => { %>
           <% if (!reviewed.includes(i.product_id)) { %>
           <form class="review-form compact" data-product="<%= i.product_id %>">
-            <strong><%= lang === 'zh' ? i.name_zh : i.name_en %></strong>
+            <strong><%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %></strong>
             <div class="stars-row"><% for (let n = 1; n <= 5; n++) { %><label><input type="radio" name="rating" value="<%= n %>" <%= n === 5 ? 'checked' : '' %>><span>★</span></label><% } %></div>
             <input name="title" placeholder="<%= t('review_title') %>" required>
             <textarea name="body" rows="2" placeholder="<%= t('review_body') %>" required></textarea>

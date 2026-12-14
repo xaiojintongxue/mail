@@ -480,13 +480,18 @@ router.post('/product', upload.array('images', 10), asyncRoute(async (req, res) 
   if (slugExists) slug = slug + '-' + Date.now().toString(36);
   const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
   const existingImages = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!String(req.body.name_en || '').trim()) {
+    setFlash(res, 'error', 'English name is required (used as the fallback language).');
+    return res.redirect('/admin/product/new');
+  }
   const now = utcNow();
   try {
-    db.prepare(`INSERT INTO products (slug,sku,name_en,name_zh,desc_en,desc_zh,price_cents,compare_at_cents,stock,category_id,images_json,status,flash_active,flash_price_cents,flash_start,flash_end,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    db.prepare(`INSERT INTO products (slug,sku,name_en,name_zh,desc_en,desc_zh,price_cents,compare_at_cents,stock,weight_g,category_id,images_json,status,flash_active,flash_price_cents,flash_start,flash_end,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(slug, String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
         String(req.body.desc_en || ''), String(req.body.desc_zh || ''), Math.round(Number(req.body.price) * 100) || 0,
-        Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Number(req.body.category_id) || null,
+        Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Math.max(0, Number(req.body.weight_g) || 0),
+        Number(req.body.category_id) || null,
         JSON.stringify([...images, ...existingImages]), req.body.status || 'active', req.body.flash_active ? 1 : 0,
         Math.round(Number(req.body.flash_price) * 100) || 0, toUtcIso(req.body.flash_start), toUtcIso(req.body.flash_end), now, now);
     adminLog(req, 'product', 'Product created', { slug });
@@ -511,15 +516,26 @@ router.post('/product/:id', upload.array('images', 10), asyncRoute(async (req, r
   const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
   const existing = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
   await fillTranslations(req.body);
-  db.prepare(`UPDATE products SET sku=?,name_en=?,name_zh=?,desc_en=?,desc_zh=?,price_cents=?,compare_at_cents=?,stock=?,category_id=?,images_json=?,status=?,flash_active=?,flash_price_cents=?,flash_start=?,flash_end=?,updated_at=? WHERE id=?`)
-    .run(String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
-      String(req.body.desc_en || ''), String(req.body.desc_zh || ''), Math.round(Number(req.body.price) * 100) || 0,
-      Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Number(req.body.category_id) || null,
-      JSON.stringify([...existing, ...images]), req.body.status || 'active', req.body.flash_active ? 1 : 0,
-      Math.round(Number(req.body.flash_price) * 100) || 0, toUtcIso(req.body.flash_start), toUtcIso(req.body.flash_end), utcNow(), id);
-  adminLog(req, 'product', 'Product updated', { id });
-  setFlash(res, 'success', 'Saved');
-  res.redirect('/admin/products');
+  if (!String(req.body.name_en || '').trim()) {
+    setFlash(res, 'error', 'English name is required (used as the fallback language).');
+    return res.redirect('/admin/product/' + id + '/edit');
+  }
+  try {
+    db.prepare(`UPDATE products SET sku=?,name_en=?,name_zh=?,desc_en=?,desc_zh=?,price_cents=?,compare_at_cents=?,stock=?,weight_g=?,category_id=?,images_json=?,status=?,flash_active=?,flash_price_cents=?,flash_start=?,flash_end=?,updated_at=? WHERE id=?`)
+      .run(String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
+        String(req.body.desc_en || ''), String(req.body.desc_zh || ''), Math.round(Number(req.body.price) * 100) || 0,
+        Math.round(Number(req.body.compare_at) * 100) || 0, Math.max(0, Number(req.body.stock) || 0), Math.max(0, Number(req.body.weight_g) || 0),
+        Number(req.body.category_id) || null,
+        JSON.stringify([...existing, ...images]), req.body.status || 'active', req.body.flash_active ? 1 : 0,
+        Math.round(Number(req.body.flash_price) * 100) || 0, toUtcIso(req.body.flash_start), toUtcIso(req.body.flash_end), utcNow(), id);
+    adminLog(req, 'product', 'Product updated', { id });
+    setFlash(res, 'success', 'Saved');
+    res.redirect('/admin/products');
+  } catch (err) {
+    log('error', 'product', 'Product update failed: ' + err.message, { id, stack: err.stack?.slice(0, 500) }, clientIp(req), 'admin', req.admin.id);
+    setFlash(res, 'error', 'Product update failed: ' + err.message);
+    res.redirect('/admin/product/' + id + '/edit');
+  }
 }));
 router.post('/product/:id/toggle', (req, res) => {
   const p = db.prepare('SELECT id,status FROM products WHERE id=?').get(Number(req.params.id));
@@ -556,7 +572,18 @@ router.post('/product/:id/delete', (req, res) => {
     setFlash(res, 'error', `This product appears in ${orderRefs} order(s) and cannot be deleted. It has been hidden from the storefront instead.`);
     return res.redirect('/admin/products');
   }
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(id);
+  const images = parseJson(product?.images_json, []);
   db.prepare('DELETE FROM products WHERE id=?').run(id);
+  // Remove now-orphaned upload files (kept if another product still references them).
+  for (const img of images) {
+    const src = path.basename(img);
+    const full = path.join(UPLOAD_DIR, src);
+    if (src && !src.startsWith('demo-') && fs.existsSync(full)) {
+      const stillUsed = db.prepare('SELECT COUNT(*) n FROM products WHERE images_json LIKE ?').get('%' + src + '%').n;
+      if (!stillUsed) fs.unlinkSync(full);
+    }
+  }
   adminLog(req, 'product', 'Product deleted', { id });
   setFlash(res, 'success', 'Deleted');
   res.redirect('/admin/products');

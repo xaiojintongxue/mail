@@ -21,8 +21,8 @@ const supportUpload = multer({
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Only images are allowed'))
 });
-const nameOf = (row, lang) => lang === 'zh' ? row.name_zh : row.name_en;
-const descOf = (row, lang) => lang === 'zh' ? row.desc_zh : row.desc_en;
+const nameOf = (row, lang) => lang === 'zh' ? (row.name_zh || row.name_en) : row.name_en;
+const descOf = (row, lang) => lang === 'zh' ? (row.desc_zh || row.desc_en) : row.desc_en;
 function activeAnnouncement() {
   const now = utcNow();
   return db.prepare(`SELECT * FROM announcements WHERE active=1 AND (start_at IS NULL OR start_at<=?) AND (end_at IS NULL OR end_at>=?) ORDER BY id DESC LIMIT 1`).get(now, now);

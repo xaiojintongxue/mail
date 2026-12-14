@@ -69,7 +69,7 @@
   <% data.topProducts.forEach((p, i) => { %>
     <tr title="<%= p.name_en %> — Views: <%= p.views %>, Sold: <%= p.qty %>, Revenue: <%= money(p.revenue) %>, Conversion: <%= p.views ? ((p.qty / p.views) * 100).toFixed(1) : '0.0' %>%">
       <td><%= i + 1 %></td>
-      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong><br><small class="muted"><%= p.slug %></small></td>
+      <td><strong><%= lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en %></strong><br><small class="muted"><%= p.slug %></small></td>
       <td><%= p.views %></td>
       <td><%= p.qty %></td>
       <td><%= money(p.revenue) %></td>
@@ -87,7 +87,7 @@
   <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Product</th><th>Slug</th><th>Views</th></tr></thead><tbody>
   <% data.productViewDetail.forEach(p => { %>
     <tr title="<%= p.name_en %> — <%= p.views %> views">
-      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong></td>
+      <td><strong><%= lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en %></strong></td>
       <td><small class="muted"><%= p.slug %></small></td>
       <td><%= p.views %></td>
     </tr>
@@ -133,7 +133,7 @@
   <div class="table-wrap"><table class="interactive-table"><thead><tr><th>Product</th><th>Slug</th><th>Stock</th><th></th></tr></thead><tbody>
   <% data.lowStock.forEach(p => { %>
     <tr title="<%= p.name_en %> — only <%= p.stock %> left">
-      <td><strong><%= lang === 'zh' ? p.name_zh : p.name_en %></strong></td>
+      <td><strong><%= lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en %></strong></td>
       <td><small class="muted"><%= p.slug %></small></td>
       <td><span class="badge <%= p.stock <= 2 ? 'badge-cancelled' : 'badge-pending' %>"><%= p.stock %></span></td>
       <td><a class="btn-tiny" href="/admin/product/<%= p.id %>/edit">Restock</a></td>

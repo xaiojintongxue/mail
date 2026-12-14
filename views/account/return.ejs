@@ -6,7 +6,7 @@
     <%- include('../partials/account-nav') %>
     <div class="account-content">
       <div class="panel"><h2><%= t('return_items') %></h2>
-        <% items.forEach(i => { %><div class="line-item"><div class="line-info"><strong><%= lang === 'zh' ? i.name_zh : i.name_en %></strong><small class="muted">× <%= i.qty %></small></div></div><% }) %>
+        <% items.forEach(i => { %><div class="line-item"><div class="line-info"><strong><%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %></strong><small class="muted">× <%= i.qty %></small></div></div><% }) %>
       </div>
       <div class="panel"><h2><%= t('details') %></h2>
         <div class="meta-list">
