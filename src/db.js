@@ -263,6 +263,13 @@ CREATE TABLE IF NOT EXISTS visitor_log (
   device TEXT NOT NULL DEFAULT '',
   visited_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS password_resets (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  expires_at TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
 `);
 
 function ensureColumn(table, column, definition) {
@@ -429,6 +436,27 @@ function pruneLogs(maxBytes = LOG_MAX_BYTES, retentionDays = LOG_RETENTION_DAYS)
   } catch (e) { console.error('pruneLogs failed', e.message); return { byAge: 0, bySize: 0 }; }
 }
 
+// ── Password reset tokens ──
+function createPasswordResetToken(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 3600000).toISOString(); // 1 hour
+  // Invalidate any earlier unused tokens for this user so only the latest works.
+  db.prepare('UPDATE password_resets SET used=1 WHERE user_id=?').run(userId);
+  db.prepare('INSERT INTO password_resets (token,user_id,expires_at,used,created_at) VALUES (?,?,?,0,?)')
+    .run(token, userId, expiresAt, now);
+  return token;
+}
+function verifyPasswordResetToken(token) {
+  const row = db.prepare('SELECT * FROM password_resets WHERE token=? AND used=0').get(token);
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() < Date.now()) return null;
+  return row.user_id;
+}
+function consumePasswordResetToken(token) {
+  db.prepare('UPDATE password_resets SET used=1 WHERE token=?').run(token);
+}
+
 function touchStat(field, amount = 1, categoryName = '') {
   const today = new Date().toISOString().slice(0, 10);
   db.prepare(`INSERT INTO daily_stats (stat_date,${field}) VALUES (?,?)
@@ -515,5 +543,6 @@ seed();
 module.exports = {
   db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings,
   hashPassword, verifyPassword, passwordNeedsRehash, log, touchStat, touchCategory,
-  touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor, pruneLogs
+  touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor, pruneLogs,
+  createPasswordResetToken, verifyPasswordResetToken, consumePasswordResetToken
 };

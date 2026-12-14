@@ -10,7 +10,7 @@ const { CARRIERS, carrierById, addTrackingEvent } = require('../shipping');
 const { refundPayment } = require('../payments');
 const { transaction, reserveStock, releaseStock, updateOrderAfterRefund } = require('../orders');
 const { translateText } = require('../translate');
-const { transport: mailTransport } = require('../mail');
+const { sendShippingNotice } = require('../mail');
 const { translateAdminHtml } = require('../admin-i18n');
 
 const router = express.Router();
@@ -611,6 +611,9 @@ router.post('/order/:id/status', asyncRoute(async (req, res) => {
       db.prepare("UPDATE orders SET status=?,tracking_no=?,carrier=?,shipped_at=COALESCE(shipped_at,?) WHERE id=?")
         .run(status, trackingNo, carrier, utcNow(), order.id);
       addTrackingEvent(order.id, { status: 'shipped', description: 'Order handed to carrier', location: '', event_time: utcNow(), source: 'admin' });
+      // Notify the customer their order shipped (carrier + tracking number).
+      const shippedOrder = db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
+      sendShippingNotice(shippedOrder).catch(err => log('warn', 'mail', 'Shipping notification failed: ' + err.message, { order_no: order.order_no }, clientIp(req), 'admin', req.admin.id));
     } else {
       if (status === 'cancelled' && order.status === 'paid') {
         setFlash(res, 'error', 'Refund this paid order before cancelling it'); return res.redirect('/admin/order/' + order.id);

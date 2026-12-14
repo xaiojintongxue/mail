@@ -1,8 +1,9 @@
 'use strict';
 const express = require('express');
 const crypto = require('node:crypto');
-const { db, getSetting, hashPassword, verifyPassword, passwordNeedsRehash, log } = require('../db');
+const { db, getSetting, hashPassword, verifyPassword, passwordNeedsRehash, log, createPasswordResetToken, verifyPasswordResetToken, consumePasswordResetToken } = require('../db');
 const { createSession, destroySession, setFlash, safeRedirect, clientIp, utcNow, asyncRoute, clientGeo, deviceInfo, loginAllowed, recordLoginFailure, clearLoginFailures } = require('../util');
+const { sendPasswordReset } = require('../mail');
 const { t } = require('../i18n');
 
 const router = express.Router();
@@ -184,6 +185,61 @@ router.get('/logout', (req, res) => {
   if (req.user) log('info', 'auth', 'User signed out', {}, clientIp(req), 'user', req.user.id);
   destroySession(req, res);
   res.redirect('/');
+});
+
+// ── Password reset ──
+function resetBaseUrl(req) {
+  const base = String(getSetting('site_base_url') || '').trim();
+  if (base) return base.replace(/\/+$/, '');
+  return `${req.protocol}://${req.get('host')}`;
+}
+router.get('/forgot', (req, res) => {
+  if (req.user) return res.redirect('/account');
+  res.render('forgot', { pageTitle: req.t('forgot_title') });
+});
+router.post('/forgot', asyncRoute(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFlash(res, 'error', req.t('err_email_invalid')); return res.redirect('/forgot'); }
+  const user = db.prepare('SELECT id FROM users WHERE email=?').get(email);
+  // Always show the same message so the response cannot be used to probe which
+  // emails are registered.
+  if (user) {
+    const token = createPasswordResetToken(user.id);
+    const resetUrl = `${resetBaseUrl(req)}/reset-password?token=${encodeURIComponent(token)}`;
+    try {
+      await sendPasswordReset(email, resetUrl);
+    } catch (err) {
+      log('warn', 'mail', 'Password reset email failed: ' + err.message, { email }, clientIp(req));
+    }
+    log('info', 'auth', 'Password reset requested', { email }, clientIp(req), 'user', user.id);
+  }
+  setFlash(res, 'success', req.t('forgot_sent'));
+  res.redirect('/forgot');
+}));
+router.get('/reset-password', (req, res) => {
+  if (req.user) return res.redirect('/account');
+  const token = String(req.query.token || '');
+  if (!token || !verifyPasswordResetToken(token)) {
+    setFlash(res, 'error', req.t('reset_invalid'));
+    return res.redirect('/forgot');
+  }
+  res.render('reset-password', { pageTitle: req.t('reset_title'), token });
+});
+router.post('/reset-password', (req, res) => {
+  const token = String(req.body.token || '');
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password || '');
+  const userId = token ? verifyPasswordResetToken(token) : null;
+  if (!userId) { setFlash(res, 'error', req.t('reset_invalid')); return res.redirect('/forgot'); }
+  if (password.length < 8) { setFlash(res, 'error', req.t('err_password_short')); return res.redirect('/reset-password?token=' + encodeURIComponent(token)); }
+  if (password !== confirm) { setFlash(res, 'error', req.t('err_password_mismatch')); return res.redirect('/reset-password?token=' + encodeURIComponent(token)); }
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), userId);
+  consumePasswordResetToken(token);
+  // Invalidate existing sessions for security.
+  db.prepare("DELETE FROM sessions WHERE kind='user' AND ref_id=?").run(userId);
+  log('info', 'auth', 'Password reset completed', { user_id: userId }, clientIp(req), 'user', userId);
+  setFlash(res, 'success', req.t('reset_done'));
+  res.redirect('/login');
 });
 
 module.exports = router;

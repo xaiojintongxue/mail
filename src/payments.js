@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { db, getSetting, log, touchStat } = require('./db');
 const { utcNow, parseJson } = require('./util');
 const { transaction, reserveStock } = require('./orders');
+const { sendPaymentReceipt } = require('./mail');
 
 function demoPaymentAllowed() {
   return getSetting('demo_payment_enabled') === '1' &&
@@ -282,9 +283,11 @@ function verifyStripeSignature(rawBody, header, secret) {
 // amountCents/currency, they must match the stored payment row; a mismatch
 // aborts the update so forged or tampered callbacks cannot confirm orders.
 function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
-  return transaction(() => {
+  let newlyPaid = false;
+  let resultOrder = null;
+  transaction(() => {
     const order = db.prepare('SELECT * FROM orders WHERE order_no=?').get(orderNo);
-    if (!order) return null;
+    if (!order) return;
     const payment = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
     if (payment && expected.amountCents != null && Math.round(Number(expected.amountCents)) !== payment.amount_cents) {
       log('error', 'payment', 'Paid amount mismatch', { order_no: orderNo, provider, expected_cents: payment.amount_cents, received_cents: expected.amountCents });
@@ -307,7 +310,8 @@ function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
           amount_cents: expected.amountCents ?? null, currency: expected.currency || ''
         }, '', 'system', 0);
       }
-      return order;
+      resultOrder = order;
+      return;
     }
     if (payment) {
       // The provider column always reflects the channel that actually settled
@@ -331,8 +335,17 @@ function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
     }
     touchStat('revenue_cents', order.total_cents);
     log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'user', order.user_id || 0);
-    return db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
+    newlyPaid = true;
+    resultOrder = db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
   });
+  // After the transaction commits, fire the confirmation email asynchronously so
+  // it never blocks or rolls back the payment. Only sent on a real transition
+  // (not on duplicate callbacks or cancelled/refunded orders).
+  if (newlyPaid && resultOrder) {
+    const o = resultOrder;
+    sendPaymentReceipt(o).catch(err => log('warn', 'mail', 'Payment receipt email failed: ' + err.message, { order_no: orderNo }));
+  }
+  return resultOrder;
 }
 
 function recordWebhookEvent(provider, eventId, payload) {
