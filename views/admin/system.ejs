@@ -3,13 +3,16 @@
 <section class="admin-panel">
   <div class="gauge-grid big">
     <div class="gauge"><span>CPU usage</span><strong><%= status.cpuPercent %>%</strong><div class="bar"><i style="width:<%= status.cpuPercent %>%"></i></div><small>Load average: <%= status.load %></small></div>
-    <div class="gauge"><span>Memory</span><strong><%= status.memPercent %>%</strong><div class="bar"><i style="width:<%= status.memPercent %>%"></i></div><small>System memory in use</small></div>
+    <div class="gauge"><span>Memory</span><strong><%= status.memPercent %>%</strong><div class="bar"><i style="width:<%= status.memPercent %>%"></i></div><small><%= (status.memUsed / 1024 ** 3).toFixed(1) %> / <%= (status.memTotal / 1024 ** 3).toFixed(1) %> GB in use</small></div>
     <div class="gauge"><span>Disk used</span><strong><%= status.diskPercent %>%</strong><div class="bar"><i style="width:<%= status.diskPercent %>%"></i></div><small><%= (status.diskFree / 1024 ** 3).toFixed(1) %> GB free of <%= (status.diskTotal / 1024 ** 3).toFixed(1) %> GB</small></div>
   </div>
   <div class="meta-list">
-    <div><span>Node.js</span><strong><%= status.node %></strong></div>
+    <div><span>Hostname</span><strong><%= status.hostname || '-' %></strong></div>
+    <% if (status.distro) { %><div><span>Linux distribution</span><strong><%= status.distro %></strong></div><% } %>
     <div><span>Platform</span><strong><%= status.platform %></strong></div>
+    <div><span>Node.js</span><strong><%= status.node %></strong></div>
     <div><span>App uptime</span><strong><%= Math.floor(status.uptime / 3600) %>h <%= Math.floor((status.uptime % 3600) / 60) %>m</strong></div>
+    <% if (status.machineUptime) { %><div><span>System uptime</span><strong><%= Math.floor(status.machineUptime / 86400) %>d <%= Math.floor((status.machineUptime % 86400) / 3600) %>h</strong></div><% } %>
     <div><span>Project size</span><strong><%= (backupSize / 1024 ** 2).toFixed(1) %> MB</strong></div>
   </div>
   <% status.warnings.forEach(w => { %><div class="warning <%= w.level %>"><strong>Action needed:</strong> <%= w.text %></div><% }) %>

@@ -171,30 +171,94 @@ function cpuSample() {
   return total;
 }
 let lastCpu = cpuSample();
+
+// ── Linux /proc readers (no manual server config needed) ──
+function readProc(p) { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } }
+// Real available memory on Linux includes reclaimable cache (MemAvailable),
+// which os.freemem() (MemFree) does not — using it avoids a falsely high usage.
+function linuxMemory() {
+  const txt = readProc('/proc/meminfo');
+  const pick = k => { const m = new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(txt); return m ? Number(m[1]) * 1024 : 0; };
+  return { total: pick('MemTotal'), available: pick('MemAvailable') };
+}
+function linuxCpuSample() {
+  const m = /^cpu\s+([\d\s]+)/m.exec(readProc('/proc/stat'));
+  if (!m) return null;
+  const p = m[1].trim().split(/\s+/).map(Number);
+  const idle = (p[3] || 0) + (p[4] || 0); // idle + iowait
+  return { idle, total: p.reduce((a, b) => a + b, 0) };
+}
+function linuxDistro() {
+  const m = /^PRETTY_NAME="?([^"\n]+)"?/m.exec(readProc('/etc/os-release'));
+  return m ? m[1].trim() : '';
+}
+function linuxUptimeSeconds() {
+  const m = /^([\d.]+)/.exec(readProc('/proc/uptime'));
+  return m ? Number(m[1]) : 0;
+}
+
 async function systemStatus() {
-  const before = lastCpu;
-  await new Promise(r => setTimeout(r, 120));
-  const after = cpuSample();
-  lastCpu = after;
-  const totalDiff = after.total - before.total || 1;
-  const idleDiff = after.idle - before.idle;
-  const cpuPercent = Math.max(0, Math.min(100, Math.round((1 - idleDiff / totalDiff) * 100)));
-  const memPercent = Math.round((1 - os.freemem() / os.totalmem()) * 100);
+  const isLinux = os.platform() === 'linux';
+
+  // CPU — prefer /proc/stat on Linux (stable deltas), fall back to os.cpus().
+  let cpuPercent = 0;
+  if (isLinux) {
+    const a = linuxCpuSample();
+    await new Promise(r => setTimeout(r, 200));
+    const b = linuxCpuSample();
+    if (a && b) {
+      const td = (b.total - a.total) || 1;
+      const id = b.idle - a.idle;
+      cpuPercent = Math.max(0, Math.min(100, Math.round((1 - id / td) * 100)));
+    }
+  } else {
+    const before = lastCpu;
+    await new Promise(r => setTimeout(r, 120));
+    const after = cpuSample();
+    lastCpu = after;
+    const totalDiff = after.total - before.total || 1;
+    const idleDiff = after.idle - before.idle;
+    cpuPercent = Math.max(0, Math.min(100, Math.round((1 - idleDiff / totalDiff) * 100)));
+  }
+
+  // Memory — MemAvailable on Linux, os.freemem() elsewhere.
+  let memTotal = 0, memUsed = 0, memPercent = 0;
+  if (isLinux) {
+    const m = linuxMemory();
+    if (m.total > 0) {
+      memTotal = m.total;
+      const avail = m.available > 0 ? m.available : os.freemem();
+      memUsed = Math.max(0, memTotal - avail);
+      memPercent = Math.round((memUsed / memTotal) * 100);
+    }
+  }
+  if (!memTotal) {
+    memTotal = os.totalmem();
+    memUsed = memTotal - os.freemem();
+    memPercent = Math.round((memUsed / memTotal) * 100);
+  }
+
+  // Disk — filesystem of the project directory (auto-detected).
   let fsInfo;
   try { fsInfo = fs.statfsSync(path.join(__dirname, '..', '..')); } catch { fsInfo = null; }
   const diskTotal = fsInfo ? fsInfo.blocks * fsInfo.bsize : 0;
   const diskFree = fsInfo ? fsInfo.bavail * fsInfo.bsize : 0;
   const diskPercent = fsInfo ? Math.round((1 - diskFree / diskTotal) * 100) : 0;
+
   const warnings = [];
   if (cpuPercent > 85) warnings.push({ level: 'danger', text: `CPU usage is ${cpuPercent}%. Reduce image processing/backup frequency, or upgrade the server vCPU (System → Server status).` });
   else if (cpuPercent > 70) warnings.push({ level: 'warn', text: `CPU usage is ${cpuPercent}%. Watch traffic spikes and consider a larger plan.` });
   if (memPercent > 90) warnings.push({ level: 'danger', text: `Memory usage is ${memPercent}%. Restart the app after saving a backup, or upgrade RAM (System → Server status).` });
   else if (memPercent > 80) warnings.push({ level: 'warn', text: `Memory usage is ${memPercent}%. Consider upgrading RAM if it stays high.` });
   if (diskFree < 2 * 1024 ** 3 || diskPercent > 92) warnings.push({ level: 'danger', text: `Disk space is low (${(diskFree / 1024 ** 3).toFixed(1)} GB free). Clean old backups in System → Backups or expand storage before the next backup.` });
+
+  const machineUptime = isLinux ? linuxUptimeSeconds() : 0;
   return {
-    cpuPercent, memPercent, diskPercent, diskTotal, diskFree,
+    cpuPercent, memPercent, memTotal, memUsed, diskPercent, diskTotal, diskFree,
     uptime: Math.round(process.uptime()), load: os.loadavg().map(n => n.toFixed(2)).join(' / '),
-    node: process.version, platform: os.platform() + ' ' + os.arch(), warnings
+    node: process.version, platform: os.platform() + ' ' + os.arch(),
+    hostname: os.hostname(), distro: isLinux ? linuxDistro() : '', machineUptime,
+    warnings
   };
 }
 const ANALYTICS_RANGES = {

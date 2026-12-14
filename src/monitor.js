@@ -30,13 +30,31 @@ async function sampleCpu() {
 function diskInfo() {
   try {
     const fs = require('node:fs');
-    const st = fs.statfsSync(process.cwd());
+    // Sample the filesystem that actually holds the app data, not the process
+    // CWD (which may differ when launched from another directory).
+    const st = fs.statfsSync(require('node:path').join(__dirname, '..'));
     return {
       total: st.blocks * st.bsize,
       free: st.bavail * st.bsize,
       percent: Math.round((1 - (st.bavail * st.bsize) / (st.blocks * st.bsize)) * 100)
     };
   } catch { return { total: 0, free: 0, percent: 0 }; }
+}
+
+// Linux "real" memory usage — MemAvailable includes reclaimable cache, so it
+// reports the genuinely free memory (os.freemem() only returns MemFree, which
+// makes usage look artificially high on Linux).
+function memoryPercent() {
+  try {
+    if (os.platform() === 'linux') {
+      const txt = require('node:fs').readFileSync('/proc/meminfo', 'utf8');
+      const pick = k => { const m = new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(txt); return m ? Number(m[1]) * 1024 : 0; };
+      const total = pick('MemTotal');
+      const avail = pick('MemAvailable') || os.freemem();
+      if (total > 0) return Math.round(((total - Math.min(total, avail)) / total) * 100);
+    }
+  } catch {}
+  return Math.round((1 - os.freemem() / os.totalmem()) * 100);
 }
 
 function num(setting, fallback) {
@@ -51,7 +69,7 @@ function evaluate() {
   const disk = num('monitor_disk_threshold', '92');
   const alerts = [];
 
-  const memPercent = Math.round((1 - os.freemem() / os.totalmem()) * 100);
+  const memPercent = memoryPercent();
   const dsk = diskInfo();
   const load = os.loadavg()[0];
 
