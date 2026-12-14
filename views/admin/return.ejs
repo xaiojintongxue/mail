@@ -1,6 +1,6 @@
 <%- include('../partials/admin-head') %>
 <a class="back-link" href="/admin/returns">← Returns</a>
-<div class="order-title"><div><h1><%= r.rma_no %></h1><p class="muted">Order <a href="/admin/order/<%= r.order_id %>"><%= r.order_no %></a> · <%= r.created_at %></p></div><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></div>
+<div class="order-title"><div><h1><%= r.rma_no %></h1><p class="muted">Order <a href="/admin/order/<%= r.order_id %>"><%= r.order_no %></a> · <%= time(r.created_at) %></p></div><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></div>
 <div class="admin-grid two">
   <section class="admin-panel"><div class="panel-head"><h2>Request details</h2></div>
     <div class="meta-list"><div><span>Reason</span><strong><%= r.reason %></strong></div><div><span>Resolution</span><strong><%= r.resolution %></strong></div><% if (r.carrier) { %><div><span>Return carrier</span><strong><%= r.carrier %></strong></div><% } %><% if (r.tracking_no) { %><div><span>Return tracking</span><strong><%= r.tracking_no %></strong></div><% } %></div>
@@ -9,7 +9,12 @@
   <section class="admin-panel"><div class="panel-head"><h2>Process return</h2></div>
     <form method="post" action="/admin/return/<%= r.id %>/status" class="stack-form admin-form">
       <label>Status<select name="status"><% ['pending','approved','rejected','shipped','received','refunded','closed'].forEach(s => { %><option value="<%= s %>" <%= r.status === s ? 'selected' : '' %>><%= statusLabel(s, lang) %></option><% }) %></select></label>
-      <label>Admin note / return instructions<textarea name="admin_note" rows="4"><%= r.admin_note %></textarea></label>
+      <label>Resolution（处理方案）<select name="resolution"><% [['refund','退款 Refund'],['replacement','换货 Replacement'],['repair','维修 Repair']].forEach(([v,l]) => { %><option value="<%= v %>" <%= r.resolution === v ? 'selected' : '' %>><%= l %></option><% }) %></select></label>
+      <div class="form-grid">
+        <label>Return carrier（退货承运商）<input name="carrier" value="<%= r.carrier %>" placeholder="DHL / PostNL …"></label>
+        <label>Return tracking（退货单号）<input name="tracking_no" value="<%= r.tracking_no %>" placeholder="退货物流单号"></label>
+      </div>
+      <label>Admin note / 给客户的说明<textarea name="admin_note" rows="4"><%= r.admin_note %></textarea></label>
       <button class="btn btn-primary">Save status</button>
     </form>
     <% if (payment) { %>

@@ -1,11 +1,21 @@
 <%- include('../partials/admin-head') %>
-<div class="panel-head"><h2>Return requests</h2><span class="muted">Review, approve and refund</span></div>
-<section class="admin-panel"><div class="table-wrap"><table><thead><tr><th>RMA</th><th>Order</th><th>Reason</th><th>Items</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
+<div class="panel-head"><h2>Return requests</h2><span class="muted"><%= counts.total %> total</span></div>
+<% const statusLabels = { pending: '待处理', approved: '已批准', rejected: '已拒绝', shipped: '寄回途中', received: '已收货', refunded: '已退款', closed: '已关闭' }; %>
+<section class="admin-panel">
+  <div class="filter-bar" style="margin-bottom:16px">
+    <a class="btn <%= filter === '' ? 'btn-primary' : 'btn-ghost' %> btn-sm" href="/admin/returns">全部 (<%= counts.total %>)</a>
+    <% statuses.forEach(s => { %>
+      <a class="btn <%= filter === s ? 'btn-primary' : 'btn-ghost' %> btn-sm" href="/admin/returns?status=<%= s %>"><%= statusLabels[s] %> (<%= counts[s] || 0 %>)</a>
+    <% }) %>
+  </div>
+  <div class="table-wrap"><table><thead><tr><th>RMA</th><th>Order</th><th>Reason</th><th>Items</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
 <% returns.forEach(r => { %><tr>
   <td><strong><%= r.rma_no %></strong></td><td><a href="/admin/order/<%= r.order_id %>"><%= r.order_no %></a></td>
   <td><%= r.reason.slice(0, 80) %></td><td><%= JSON.parse(r.items_json).length %></td>
-  <td><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></td><td><%= r.created_at.slice(0,10) %></td>
+  <td><span class="badge badge-<%= r.status %>"><%= statusLabel(r.status, lang) %></span></td><td><%= time(r.created_at) %></td>
   <td><a class="btn-tiny" href="/admin/return/<%= r.id %>">Open</a></td>
 </tr><% }) %>
-</tbody></table></div></section>
+</tbody></table></div>
+<% if (!returns.length) { %><p class="muted">当前筛选下暂无退货申请。</p><% } %>
+</section>
 <%- include('../partials/admin-foot') %>

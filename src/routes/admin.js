@@ -810,12 +810,16 @@ router.post('/order/:id/refund', asyncRoute(async (req, res) => {
   res.redirect('/admin/order/' + order.id);
 }));
 
+const RETURN_STATUSES = ['pending', 'approved', 'rejected', 'shipped', 'received', 'refunded', 'closed'];
 router.get('/returns', (req, res) => {
   const filter = String(req.query.status || '');
-  const rows = filter
+  const rows = RETURN_STATUSES.includes(filter)
     ? db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.status=? ORDER BY r.id DESC').all(filter)
     : db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id ORDER BY r.id DESC').all();
-  res.render('admin/returns', { pageTitle: 'Returns', returns: rows, statusLabel, filter });
+  const counts = { total: rows.length };
+  for (const s of RETURN_STATUSES) counts[s] = 0;
+  for (const r of db.prepare('SELECT status,COUNT(*) n FROM returns GROUP BY status').all()) counts[r.status] = r.n;
+  res.render('admin/returns', { pageTitle: 'Returns', returns: rows, statusLabel, filter, counts, statuses: RETURN_STATUSES });
 });
 router.get('/return/:id', (req, res) => {
   const r = db.prepare('SELECT r.*,o.order_no FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.id=?').get(Number(req.params.id));
@@ -830,9 +834,15 @@ router.post('/return/:id/status', (req, res) => {
   const status = String(req.body.status || '');
   const allowed = ['pending', 'approved', 'rejected', 'shipped', 'received', 'refunded', 'closed'];
   if (!allowed.includes(status)) return res.status(400).send('Invalid status');
-  db.prepare('UPDATE returns SET status=?,admin_note=?,updated_at=? WHERE id=?')
-    .run(status, String(req.body.admin_note || '').slice(0, 1000), utcNow(), id);
-  adminLog(req, 'return', 'Return status changed', { id, status });
+  // Save carrier/tracking/resolution too so the customer can see return
+  // shipping info and the chosen resolution on their account page.
+  const carrier = String(req.body.carrier || '').trim().slice(0, 60);
+  const trackingNo = String(req.body.tracking_no || '').trim().slice(0, 100);
+  const resolution = ['refund', 'replacement', 'repair'].includes(String(req.body.resolution || ''))
+    ? String(req.body.resolution) : 'refund';
+  db.prepare('UPDATE returns SET status=?,admin_note=?,carrier=?,tracking_no=?,resolution=?,updated_at=? WHERE id=?')
+    .run(status, String(req.body.admin_note || '').slice(0, 1000), carrier, trackingNo, resolution, utcNow(), id);
+  adminLog(req, 'return', 'Return status changed', { id, status, resolution });
   setFlash(res, 'success', 'Return updated');
   res.redirect('/admin/return/' + id);
 });

@@ -7,7 +7,7 @@
       <% if (!returns.length) { %><div class="empty-panel"><p><%= t('no_returns') %></p></div><% } %>
       <% returns.forEach(r => { %>
         <div class="order-card">
-          <div class="order-card-head"><div><strong><%= r.rma_no %></strong><small class="muted"><%= r.order_no %> · <%= r.created_at.slice(0, 10) %></small></div><span class="badge badge-<%= r.status %>"><%= t(r.status) %></span></div>
+          <div class="order-card-head"><div><strong><%= r.rma_no %></strong><small class="muted"><%= r.order_no %> · <%= time(r.created_at) %></small></div><span class="badge badge-<%= r.status %>"><%= t(r.status) %></span></div>
           <p class="muted"><%= r.reason %></p>
           <div class="order-card-foot"><span><%= t('return_status') %>: <%= t(r.status) %></span><a class="btn-small" href="/account/return/<%= r.rma_no %>"><%= t('details') %></a></div>
         </div>
@@ -19,7 +19,7 @@
               <option value="">— <%= t('return_items') %> —</option>
               <% returnableItems.forEach(i => { %>
                 <option value="<%= i.id %>" <%= i.age_days > 30 ? 'disabled' : '' %>>
-                  <%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %> × <%= i.qty %> · <%= i.order_no %> · <%= i.created_at.slice(0, 10) %><%= i.age_days > 30 ? ' — ' + t('expired') : '' %>
+                  <%= lang === 'zh' ? (i.name_zh || i.name_en) : i.name_en %> × <%= i.qty %> · <%= i.order_no %> · <%= time(i.created_at) %><%= i.age_days > 30 ? ' — ' + t('expired') : '' %>
                 </option>
               <% }) %>
             </select>

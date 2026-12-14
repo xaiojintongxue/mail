@@ -12,15 +12,16 @@
         <div class="meta-list">
           <div><span><%= t('return_reason') %></span><strong><%= r.reason %></strong></div>
           <div><span><%= t('return_status') %></span><strong><%= t(r.status) %></strong></div>
+          <% if (r.resolution) { %><div><span>处理方案</span><strong><%= ({refund:'退款', replacement:'换货', repair:'维修'})[r.resolution] || r.resolution %></strong></div><% } %>
           <div><span><%= t('date') %></span><strong><%= time(r.created_at) %></strong></div>
           <% if (r.carrier) { %><div><span><%= t('carrier') %></span><strong><%= r.carrier %></strong></div><% } %>
           <% if (r.tracking_no) { %><div><span><%= t('tracking_number') %></span><strong><%= r.tracking_no %></strong></div><% } %>
           <% if (r.admin_note) { %><div><span><%= t('details') %></span><strong><%= r.admin_note %></strong></div><% } %>
         </div>
-        <% refunds.forEach(f => { %><div class="retention-note"><%= t('refund_amount') %>: <%= money(f.amount_cents) %> · <%= f.status %> · <%= f.created_at.slice(0, 10) %></div><% }) %>
+        <% refunds.forEach(f => { %><div class="retention-note"><%= t('refund_amount') %>: <%= money(f.amount_cents) %> · <%= f.status %> · <%= time(f.created_at) %></div><% }) %>
       </div>
       <div class="flow-steps">
-        <% const stepOrder = ['pending','approved','received','refunded']; %>
+        <% const stepOrder = ['pending','approved','shipped','received','refunded']; %>
         <% const rejected = r.status === 'rejected' || r.status === 'closed'; %>
         <% stepOrder.forEach((s, idx) => { %>
           <% const done = !rejected && stepOrder.indexOf(r.status) > idx; %>
