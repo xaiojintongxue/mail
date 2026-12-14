@@ -220,10 +220,19 @@ function honeypot(req, res, next) {
   next();
 }
 function clientIp(req) {
-  if (process.env.TRUST_PROXY === '1') {
-    return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+  const remote = req.socket.remoteAddress || '';
+  // Trust X-Real-IP / X-Forwarded-For only when the request arrives through
+  // a local reverse proxy (nginx on 127.0.0.1) or when TRUST_PROXY=1 forces it.
+  // Direct remote clients cannot spoof these headers because we only honour
+  // them for loopback connections.
+  const fromLocalProxy = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(remote);
+  if (process.env.TRUST_PROXY === '1' || fromLocalProxy) {
+    const realIp = String(req.headers['x-real-ip'] || '').trim();
+    if (realIp) return realIp;
+    const forwarded = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (forwarded) return forwarded;
   }
-  return req.socket.remoteAddress || '';
+  return remote;
 }
 function countryFromRequest(req) {
   return req.headers['cf-ipcountry'] || req.headers['x-country-code'] || req.headers['x-geo-country'] || '';
