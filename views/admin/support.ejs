@@ -1,21 +1,35 @@
 <%- include('../partials/admin-head') %>
-<div class="panel-head"><h2>Support tickets</h2><span class="muted"><%= tickets.length %> submissions</span></div>
+<div class="panel-head"><h2>Support tickets</h2><span class="muted"><%= counts.total %> total</span></div>
+
+<% const statusLabels = { open: '待处理', in_progress: '处理中', resolved: '已解决', closed: '已关闭' }; %>
+
 <section class="admin-panel">
-<% tickets.forEach(t => { %>
+  <div class="filter-bar" style="margin-bottom:16px">
+    <a class="btn <%= filter === '' ? 'btn-primary' : 'btn-ghost' %> btn-sm" href="/admin/support">全部 (<%= counts.total %>)</a>
+    <% statuses.forEach(s => { %>
+      <a class="btn <%= filter === s ? 'btn-primary' : 'btn-ghost' %> btn-sm" href="/admin/support?status=<%= s %>"><%= statusLabels[s] %> (<%= counts[s] || 0 %>)</a>
+    <% }) %>
+  </div>
+
+  <% tickets.forEach(t => { %>
   <div class="announcement-row">
     <div class="meta-list">
-      <div><span>Ticket</span><strong>#<%= t.id %> · <%= t.email %> · <%= t.created_at %></strong></div>
-      <div><span>Status</span><strong><%= t.status %></strong></div>
-      <div><span>Message</span><strong style="white-space:pre-wrap"><%= t.message %></strong></div>
-      <% if (t.image) { %><div><span>Image</span><strong><a href="<%= t.image %>" target="_blank">View attachment ↗</a></strong></div><% } %>
+      <div><span>Ticket</span><strong>#<%= t.id %> · <%= t.name ? t.name + ' · ' : '' %><%= t.email %></strong></div>
+      <div><span>提交时间</span><strong><%= time(t.created_at) %></strong></div>
+      <div><span>状态</span><strong><span class="badge badge-<%= t.status %>"><%= statusLabels[t.status] || t.status %></span></strong></div>
+      <div class="full"><span>问题内容</span><strong style="white-space:pre-wrap"><%= t.message %></strong></div>
+      <% if (t.image) { %><div><span>附件</span><strong><a href="<%= t.image %>" target="_blank">查看图片 ↗</a></strong></div><% } %>
+      <% if (t.admin_note) { %><div class="full"><span>内部备注</span><strong style="white-space:pre-wrap;color:var(--warm)"><%= t.admin_note %></strong></div><% } %>
     </div>
-    <form method="post" action="/admin/support/<%= t.id %>/status" class="row-actions admin-form">
-      <select name="status"><option value="open" <%= t.status === 'open' ? 'selected' : '' %>>Open</option><option value="closed" <%= t.status === 'closed' ? 'selected' : '' %>>Closed</option></select>
-      <input name="admin_note" value="<%= t.admin_note %>" placeholder="Internal note">
-      <button class="btn btn-primary btn-sm">Save</button>
+    <form method="post" action="/admin/support/<%= t.id %>/status<%= filter ? '?filter=' + filter : '' %>" class="row-actions admin-form">
+      <select name="status">
+        <% statuses.forEach(s => { %><option value="<%= s %>" <%= t.status === s ? 'selected' : '' %>><%= statusLabels[s] %></option><% }) %>
+      </select>
+      <input name="admin_note" value="<%= t.admin_note %>" placeholder="内部备注 (Internal note)">
+      <button class="btn btn-primary btn-sm">保存</button>
     </form>
   </div>
-<% }) %>
-<% if (!tickets.length) { %><p class="muted">No support tickets yet.</p><% } %>
+  <% }) %>
+  <% if (!tickets.length) { %><p class="muted">当前筛选下暂无问题反馈。</p><% } %>
 </section>
 <%- include('../partials/admin-foot') %>

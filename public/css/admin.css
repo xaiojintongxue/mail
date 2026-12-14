@@ -81,6 +81,9 @@ tr.recon-mismatch td{background:transparent!important}
 .badge.badge-rejected{background:#c0392b!important;color:#fff!important}
 .badge.badge-received{background:#2980b9!important;color:#fff!important}
 .badge.badge-closed{background:#95a5a6!important;color:#fff!important}
+.badge.badge-open{background:#f39c12!important;color:#fff!important}
+.badge.badge-in_progress{background:#2980b9!important;color:#fff!important}
+.badge.badge-resolved{background:#27ae60!important;color:#fff!important}
 .level{font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef0ee;color:#667}
 .level-info{background:#e6f0ec;color:#2f6b5a}
 .level-warn{background:#fdf1dd;color:#8a6529}

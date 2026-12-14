@@ -923,17 +923,28 @@ router.post('/user/:id/delete', (req, res) => {
 // Customer passwords are stored only as one-way hashes. There is deliberately
 // no endpoint to reveal them; support should trigger a password reset instead.
 
+const SUPPORT_STATUSES = ['open', 'in_progress', 'resolved', 'closed'];
 router.get('/support', (req, res) => {
-  const tickets = db.prepare('SELECT t.*,u.name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.id DESC').all();
-  res.render('admin/support', { pageTitle: 'Support tickets', tickets });
+  const filter = String(req.query.status || '');
+  const tickets = SUPPORT_STATUSES.includes(filter)
+    ? db.prepare('SELECT t.*,u.name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id WHERE t.status=? ORDER BY t.id DESC').all(filter)
+    : db.prepare('SELECT t.*,u.name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.id DESC').all();
+  const counts = { open: 0, in_progress: 0, resolved: 0, closed: 0, total: 0 };
+  for (const s of db.prepare('SELECT status,COUNT(*) n FROM support_tickets GROUP BY status').all()) {
+    if (s.status in counts) counts[s.status] = s.n;
+    counts.total += s.n;
+  }
+  res.render('admin/support', { pageTitle: 'Support tickets', tickets, filter, counts, statuses: SUPPORT_STATUSES });
 });
 router.post('/support/:id/status', (req, res) => {
   const id = Number(req.params.id);
+  const status = String(req.body.status || 'open');
+  if (!SUPPORT_STATUSES.includes(status)) { setFlash(res, 'error', 'Invalid status'); return res.redirect('/admin/support'); }
   db.prepare('UPDATE support_tickets SET status=?,admin_note=? WHERE id=?')
-    .run(String(req.body.status || 'open') === 'closed' ? 'closed' : 'open', String(req.body.admin_note || '').slice(0, 1000), id);
-  adminLog(req, 'support', 'Support ticket updated', { id });
+    .run(status, String(req.body.admin_note || '').slice(0, 1000), id);
+  adminLog(req, 'support', 'Support ticket updated', { id, status });
   setFlash(res, 'success', 'Saved');
-  res.redirect('/admin/support');
+  res.redirect('/admin/support' + (req.query.filter ? '?status=' + encodeURIComponent(req.query.filter) : ''));
 });
 
 router.get('/admins', (req, res) => {

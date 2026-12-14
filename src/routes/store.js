@@ -324,22 +324,23 @@ router.post('/api/cart-event', (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/api/support', requireUser, supportUpload.single('image'), asyncRoute(async (req, res) => {
+router.post('/api/support', supportUpload.single('image'), asyncRoute(async (req, res) => {
   const message = String(req.body.message || '').trim().slice(0, 4000);
-  const email = String(req.body.email || req.user.email || '').trim().toLowerCase();
+  const email = String(req.body.email || (req.user ? req.user.email : '') || '').trim().toLowerCase();
   if (!message) return res.status(400).json({ error: req.t('err_support_message') });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: req.t('err_support_email') });
   const imagePath = req.file ? '/uploads/' + path.basename(req.file.filename) : '';
+  const userId = req.user ? req.user.id : 0;
   const info = db.prepare('INSERT INTO support_tickets (user_id,email,message,image,status,created_at) VALUES (?,?,?,?,\'open\',?)')
-    .run(req.user.id, email, message, imagePath, utcNow());
+    .run(userId, email, message, imagePath, utcNow());
   let emailSent = false;
   try {
     await sendSupportMail({ email, message, imagePath: req.file ? req.file.path : '' });
     emailSent = true;
   } catch (err) {
-    log('warn', 'support', 'Support email not sent: ' + err.message, { ticket_id: Number(info.lastInsertRowid) }, clientIp(req), 'user', req.user.id);
+    log('warn', 'support', 'Support email not sent: ' + err.message, { ticket_id: Number(info.lastInsertRowid) }, clientIp(req), 'user', userId);
   }
-  log('info', 'support', 'Support ticket submitted', { ticket_id: Number(info.lastInsertRowid), emailSent }, clientIp(req), 'user', req.user.id);
+  log('info', 'support', 'Support ticket submitted', { ticket_id: Number(info.lastInsertRowid), emailSent }, clientIp(req), 'user', userId);
   res.json({ ok: true, emailSent });
 }));
 

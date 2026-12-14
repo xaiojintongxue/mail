@@ -43,19 +43,18 @@
       <h4><%= t('footer_contact') %></h4>
       <p class="muted"><%= getSetting('admin_email_' + lang) %></p>
       <p class="muted"><%= t('free_shipping') %></p>
-      <% if (user) { %><button class="btn-small support-open" id="supportOpen"><%= t('report_problem') %></button><% } %>
+      <button class="btn-small support-open" id="supportOpen"><%= t('report_problem') %></button>
     </div>
   </div>
   <div class="container footer-bottom">© <%= new Date().getFullYear() %> <%= siteName %>. <%= t('right_reserved') %></div>
 </footer>
-<% if (user) { %>
 <div class="modal-backdrop" id="supportModal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="supportTitle">
     <button class="modal-close" id="supportClose" aria-label="Close">×</button>
     <h2 id="supportTitle"><%= t('report_problem') %></h2>
     <p class="muted"><%= t('report_desc') %></p>
     <form id="supportForm" enctype="multipart/form-data">
-      <label><%= t('support_email') %><input type="email" name="email" value="<%= user.email %>" required></label>
+      <label><%= t('support_email') %><input type="email" name="email" value="<%= user ? user.email : '' %>" required></label>
       <label><%= t('support_message') %><textarea name="message" rows="5" maxlength="4000" required></textarea></label>
       <label><%= t('support_image') %><input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
       <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off">
@@ -64,7 +63,6 @@
     </form>
   </div>
 </div>
-<% } %>
 <script id="nsI18n" type="application/json"><%- JSON.stringify({
   lang: lang,
   remove: t('remove'), free: t('free'), error: t('error'),
