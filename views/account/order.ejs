@@ -23,8 +23,14 @@
         <div class="summary-line"><span><%= t('shipping_fee') %></span><strong><%= money(order.shipping_cents) %></strong></div>
         <div class="summary-line total"><span><%= t('total') %></span><strong><%= money(order.total_cents) %></strong></div>
         <div class="meta-list">
-          <div><span><%= t('payment_status') %></span><strong><%= payment ? t(payment.status === 'paid' ? 'paid' : 'unpaid') : '-' %> <%= payment ? '(' + payment.provider + ')' : '' %></strong></div>
+          <div><span><%= t('payment_status') %></span><strong><%= payment ? t(payment.status === 'paid' ? 'paid' : (payment.status === 'failed' ? 'failed' : 'unpaid')) : '-' %> <%= payment ? '(' + payment.provider + ')' : '' %></strong></div>
         </div>
+        <% if (order.status === 'pending' && payment && payment.status === 'failed') { %>
+        <div class="notice-box">
+          <p><%= t('payment_failed_retry') %></p>
+          <form method="post" action="/account/order/<%= order.order_no %>/pay" style="display:inline"><button class="btn-small"><%= t('pay_now') %></button></form>
+        </div>
+        <% } %>
       </div>
 
       <div class="panel">

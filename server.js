@@ -265,6 +265,8 @@ function cleanup() {
     }
   }
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Math.floor(Date.now() / 1000));
+  // Bound activity-log growth: keep ~1 year and cap the total size (~100 MB).
+  require('./src/db').pruneLogs();
 }
 cleanup();
 setInterval(cleanup, 24 * 3600 * 1000).unref();

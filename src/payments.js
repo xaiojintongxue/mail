@@ -330,7 +330,7 @@ function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
       db.prepare('UPDATE orders SET stock_reserved=1 WHERE id=?').run(order.id);
     }
     touchStat('revenue_cents', order.total_cents);
-    log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'system', 0);
+    log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'user', order.user_id || 0);
     return db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
   });
 }
@@ -342,6 +342,35 @@ function recordWebhookEvent(provider, eventId, payload) {
   db.prepare('INSERT INTO webhook_events (provider,event_id,payload_json,created_at) VALUES (?,?,?,?)')
     .run(provider, eventId, typeof payload === 'string' ? payload : JSON.stringify(payload || {}), utcNow());
   return false;
+}
+
+// Extract a human-readable decline reason from a Stripe payment_intent / charge
+// (e.g. "insufficient_funds — Your card has insufficient funds.").
+function stripeFailureReason(obj) {
+  const e = obj?.last_payment_error || {};
+  const code = e.decline_code || obj.failure_code || obj.outcome?.reason || '';
+  const msg = e.message || obj.failure_message || '';
+  return [code, msg].filter(Boolean).join(' — ') || 'Declined';
+}
+
+// Marks a payment as failed without touching the order (it stays 'pending' so
+// the customer can retry). A payment that already settled is ignored, since a
+// late/out-of-order failure event must not overwrite a successful charge.
+function failPayment(orderNo, provider, intentId, raw = {}, reason = '') {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE order_no=?').get(orderNo);
+    if (!order) return null;
+    const payment = db.prepare('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
+    if (payment && payment.status === 'paid') return order;
+    if (payment) {
+      db.prepare("UPDATE payments SET status='failed', intent_id=COALESCE(NULLIF(?,''),intent_id), raw_json=?, updated_at=? WHERE id=?")
+        .run(intentId || '', JSON.stringify(raw), utcNow(), payment.id);
+    }
+    log('warn', 'payment', 'Payment failed' + (reason ? ': ' + reason : ''), {
+      order_no: orderNo, provider, intent_id: intentId, reason
+    }, '', 'user', order.user_id || 0);
+    return order;
+  });
 }
 
 // WorldFirst (万里汇) hosted-page callback. The checkout URL signs the order
@@ -425,6 +454,23 @@ function handleStripeWebhook(rawBody, signature) {
         }
       }
     }
+  } else if (event.type === 'payment_intent.payment_failed') {
+    // A declined / failed card (insufficient funds, do-not-honor, etc.). Mark the
+    // payment failed and log the decline reason so the customer sees a clear
+    // "payment failed, retry" state and staff can see exactly why in the logs.
+    const orderId = obj.metadata?.order_id;
+    if (orderId) {
+      const order = db.prepare('SELECT order_no FROM orders WHERE id=?').get(orderId);
+      if (order) failPayment(order.order_no, 'stripe', obj.id, obj, stripeFailureReason(obj));
+    }
+  } else if (event.type === 'charge.failed') {
+    const payment = db.prepare('SELECT * FROM payments WHERE intent_id=?').get(obj.payment_intent);
+    if (payment) {
+      const order = db.prepare('SELECT order_no FROM orders WHERE id=?').get(payment.order_id);
+      if (order) failPayment(order.order_no, 'stripe', obj.payment_intent || obj.id, obj, stripeFailureReason(obj));
+    }
+  } else if (event.type === 'checkout.session.async_payment_failed') {
+    failPayment(obj.metadata?.order_no || '', 'stripe', obj.payment_intent || obj.id, obj, stripeFailureReason(obj));
   }
   return { received: true };
 }
@@ -461,7 +507,7 @@ async function refundPayment(payment, amountCents, reason) {
 }
 
 module.exports = {
-  createCheckout, paypalCapture, markPaid, handleStripeWebhook, verifyStripeSignature,
+  createCheckout, paypalCapture, markPaid, failPayment, stripeFailureReason, handleStripeWebhook, verifyStripeSignature,
   handleWorldfirstWebhook, handleWaffopancakeWebhook, handleThirdPartyWebhook,
   enabledPaymentMethods, refundPayment, baseUrl, demoPaymentAllowed
 };

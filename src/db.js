@@ -402,6 +402,33 @@ function log(level, category, message, meta = {}, ip = '', actorType = '', actor
   } catch (e) { console.error('log failed', e.message); }
 }
 
+// ── Log retention ──
+// Keep activity logs bounded: drop entries older than 1 year, and if the
+// remaining data still exceeds ~100 MB (estimated from the variable-length
+// columns), evict the oldest rows until it is back under the cap. Deleted
+// space is reused by SQLite, so no VACUUM is needed for steady-state growth.
+const LOG_RETENTION_DAYS = 365;
+const LOG_MAX_BYTES = 100 * 1024 * 1024; // 100 MB
+function logSize() {
+  return db.prepare("SELECT COALESCE(SUM(LENGTH(message) + LENGTH(meta_json) + LENGTH(ip) + LENGTH(actor_type) + 40), 0) s FROM logs").get().s;
+}
+function pruneLogs(maxBytes = LOG_MAX_BYTES, retentionDays = LOG_RETENTION_DAYS) {
+  try {
+    const cutoff = new Date(Date.now() - retentionDays * 86400000).toISOString();
+    const byAge = db.prepare('DELETE FROM logs WHERE created_at < ?').run(cutoff).changes;
+    let bySize = 0;
+    let size = logSize();
+    while (size > maxBytes) {
+      const del = db.prepare('DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY id ASC LIMIT 5000)').run();
+      if (!del.changes) break;
+      bySize += del.changes;
+      size = logSize();
+    }
+    if (byAge || bySize) log('info', 'retention', 'Logs pruned', { by_age: byAge, by_size: bySize, remaining_bytes: size });
+    return { byAge, bySize };
+  } catch (e) { console.error('pruneLogs failed', e.message); return { byAge: 0, bySize: 0 }; }
+}
+
 function touchStat(field, amount = 1, categoryName = '') {
   const today = new Date().toISOString().slice(0, 10);
   db.prepare(`INSERT INTO daily_stats (stat_date,${field}) VALUES (?,?)
@@ -488,5 +515,5 @@ seed();
 module.exports = {
   db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting, getAllSettings,
   hashPassword, verifyPassword, passwordNeedsRehash, log, touchStat, touchCategory,
-  touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor
+  touchHourly, touchProductView, hourKey, trackCartEvent, trackVisitor, pruneLogs
 };

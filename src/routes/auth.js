@@ -114,14 +114,16 @@ router.post('/login', asyncRoute(async (req, res) => {
   const ip = clientIp(req);
   if (!loginAllowed(ip, email)) {
     log('warn', 'auth', 'Login blocked (too many attempts)', { email }, ip);
-    setFlash(res, 'error', req.t('invalid_credentials'));
+    setFlash(res, 'error', req.t('too_many_attempts'));
     return res.redirect('/login');
   }
   const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
   const passwordOk = user ? verifyPassword(password, user.password_hash) : false;
   if (!user || !passwordOk) {
     recordLoginFailure(ip, email);
-    log('warn', 'auth', 'Failed login', { email }, ip);
+    // Attach the user id when the email exists (wrong password) so the failure
+    // shows up on that customer's activity log in the admin panel.
+    log('warn', 'auth', 'Failed login', { email }, ip, user ? 'user' : '', user ? user.id : 0);
     setFlash(res, 'error', req.t('invalid_credentials'));
     return res.redirect('/login');
   }

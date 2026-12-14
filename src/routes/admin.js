@@ -755,7 +755,10 @@ router.get('/user/:id', (req, res) => {
   if (!user) return res.status(404).send('Not found');
   const orders = db.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC').all(user.id);
   const returns = db.prepare('SELECT * FROM returns WHERE user_id=? ORDER BY id DESC').all(user.id);
-  res.render('admin/user', { pageTitle: 'Customer ' + user.email, user, orders, returns });
+  // Activity log for this customer: every action logged with actor_type='user'
+  // and this id (sign-in, failed login, order, payment, review, support, ...).
+  const activity = db.prepare("SELECT * FROM logs WHERE actor_type='user' AND actor_id=? ORDER BY id DESC LIMIT 200").all(user.id);
+  res.render('admin/user', { pageTitle: 'Customer ' + user.email, user, orders, returns, activity });
 });
 router.post('/user/:id/status', (req, res) => {
   const id = Number(req.params.id);

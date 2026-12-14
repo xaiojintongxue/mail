@@ -27,6 +27,20 @@
     <% if (!orders.length && !returns.length) { %><p class="muted">No activity yet.</p><% } %>
   </section>
 </div>
+<section class="admin-panel">
+  <div class="panel-head"><h2>Activity log</h2><span class="muted">Latest <%= activity.length %> actions</span></div>
+  <% if (activity.length) { %>
+  <div class="table-wrap"><table><thead><tr><th>Time</th><th>Level</th><th>Category</th><th>Message</th><th>IP</th></tr></thead><tbody>
+  <% activity.forEach(l => { %><tr>
+    <td><%= l.created_at.slice(0,19).replace('T',' ') %></td>
+    <td><span class="level level-<%= l.level %>"><%= l.level %></span></td>
+    <td><%= l.category %></td>
+    <td><%= l.message %><% if (l.meta_json && l.meta_json !== '{}') { %><details><summary>details</summary><pre><%= l.meta_json %></pre></details><% } %></td>
+    <td><small><%= l.ip %></small></td>
+  </tr><% }) %>
+  </tbody></table></div>
+  <% } else { %><p class="muted">No logged activity for this customer.</p><% } %>
+</section>
 <section class="admin-panel"><div class="panel-head"><h2>Danger zone</h2></div>
   <form method="post" action="/admin/user/<%= user.id %>/delete" onsubmit="return confirm('Permanently delete this customer?')"><button class="btn btn-ghost danger">Delete customer</button></form>
 </section>
