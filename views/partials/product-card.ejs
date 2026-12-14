@@ -1,7 +1,7 @@
 <article class="product-card">
   <a class="product-image" href="/product/<%= p.slug %>">
     <% const images = typeof p.images_json === 'string' ? JSON.parse(p.images_json || '[]') : (p.images || []); %>
-    <% if (images.length) { %><img src="<%= images[0] %>" alt="<%= lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en %>" loading="lazy">
+    <% if (images.length) { %><img src="<%= images[0] %>" alt="<%= lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en %>" loading="lazy" decoding="async">
     <% } else { %><div class="image-placeholder"><%= (lang === 'zh' ? (p.name_zh || p.name_en) : p.name_en).slice(0, 1) %></div><% } %>
     <% if (flashOn(p)) { %><span class="sale-tag"><%= t('flash_sale') %></span><% } %>
   </a>
