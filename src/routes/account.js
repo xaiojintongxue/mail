@@ -76,7 +76,13 @@ router.post('/account/order/:no/pay', async (req, res) => {
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id).map(i => ({ product: { ...i, flash_active: 0, flash_price_cents: 0 }, qty: i.qty }));
   let result;
   try {
-    result = await createCheckout(order, items, req);
+    // Keep the original payment channel on retry: switching providers would
+    // overwrite the stored intent_id and break capture/callback matching for
+    // the first gateway (e.g. a PayPal order the customer already approved).
+    const currentPayment = db.prepare('SELECT provider FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id);
+    const retryMethod = currentPayment && currentPayment.provider && currentPayment.provider !== 'demo'
+      ? currentPayment.provider : undefined;
+    result = await createCheckout(order, items, req, retryMethod);
   } catch (err) {
     log('error', 'payment', 'Retry payment failed: ' + err.message, { order_no: order.order_no }, clientIp(req), 'user', req.user.id);
     setFlash(res, 'error', req.t('payment_unavailable'));

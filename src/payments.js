@@ -48,7 +48,11 @@ async function stripeCheckout(order, items, req) {
     'line_items[0][price_data][unit_amount]': String(order.total_cents),
     'line_items[0][price_data][product_data][name]': `Order ${order.order_no} - Northstar Supply`
   };
-  const res = await stripeFetch('/v1/checkout/sessions', params, secret);
+  // Idempotency-Key scoped to the order: repeated checkout attempts within the
+  // key's 24h lifetime return the same Checkout Session instead of piling up
+  // duplicates (double clicks, retries). After 24h Stripe forgets the key and a
+  // fresh session is created, matching the session's own expiry.
+  const res = await stripeFetch('/v1/checkout/sessions', params, secret, `checkout-order-${order.id}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || 'Stripe checkout failed');
   db.prepare('UPDATE payments SET intent_id=?, raw_json=?, mode=? WHERE id=?')
@@ -255,6 +259,11 @@ function handleThirdPartyWebhook(body) {
   const txnId = String(body.transaction || body.trade_no || body.txn_id || orderNo);
   if (recordWebhookEvent(method, txnId, body)) return { duplicate: true };
   const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  if (amountCents == null) {
+    // Without an amount the paid-vs-order check in markPaid is skipped, so the
+    // callback alone settles the order. Flag it for manual reconciliation.
+    log('warn', 'webhook', method + ' paid callback without amount — amount check skipped, verify manually', { order_no: orderNo, txn_id: txnId });
+  }
   markPaid(orderNo, method, txnId, body, { amountCents, currency: body.currency || '' });
   return { received: true };
 }
@@ -285,30 +294,43 @@ function markPaid(orderNo, provider, intentId, raw = {}, expected = {}) {
       log('error', 'payment', 'Paid currency mismatch', { order_no: orderNo, provider, expected: payment.currency, received: expected.currency });
       throw new Error('Paid currency does not match order currency');
     }
+    // Orders that are no longer payable must not be silently settled. A late or
+    // duplicate provider callback for an already-paid order is fully idempotent
+    // (no payment rewrite, no repeated stock/revenue side effects); money
+    // arriving for a cancelled/refunded order is a reconciliation incident that
+    // needs a human, so we raise a loud alert instead of marking the payment
+    // paid (which would falsely suggest the order is settled).
+    if (order.status !== 'pending') {
+      if (['cancelled', 'refunded'].includes(order.status)) {
+        log('error', 'payment', `Payment received for ${order.status} order — manual review required (re-open order or refund)`, {
+          order_no: orderNo, provider, intent_id: intentId, order_status: order.status,
+          amount_cents: expected.amountCents ?? null, currency: expected.currency || ''
+        }, '', 'system', 0);
+      }
+      return order;
+    }
     if (payment) {
       // The provider column always reflects the channel that actually settled
       // the payment (demo / stripe / paypal / worldfirst / waffopancake).
       db.prepare("UPDATE payments SET status='paid', provider=?, intent_id=COALESCE(NULLIF(?,''),intent_id), raw_json=?, updated_at=? WHERE id=?")
         .run(provider, intentId || '', JSON.stringify(raw), utcNow(), payment.id);
     }
-    if (order.status === 'pending') {
-      db.prepare("UPDATE orders SET status='paid', paid_at=? WHERE id=? AND status='pending'").run(utcNow(), order.id);
-      if (!order.stock_reserved) {
-        // Legacy orders created before stock reservation deduct stock at payment time.
-        for (const item of db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').all(order.id)) {
-          const updated = db.prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?').run(item.qty, item.product_id, item.qty);
-          if (updated.changes === 0) {
-            log('error', 'inventory', 'Stock insufficient at payment time', { order_id: order.id, product_id: item.product_id });
-            const error = new Error('Insufficient stock at payment time');
-            error.code = 'INSUFFICIENT_STOCK';
-            throw error;
-          }
+    db.prepare("UPDATE orders SET status='paid', paid_at=? WHERE id=? AND status='pending'").run(utcNow(), order.id);
+    if (!order.stock_reserved) {
+      // Legacy orders created before stock reservation deduct stock at payment time.
+      for (const item of db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').all(order.id)) {
+        const updated = db.prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?').run(item.qty, item.product_id, item.qty);
+        if (updated.changes === 0) {
+          log('error', 'inventory', 'Stock insufficient at payment time', { order_id: order.id, product_id: item.product_id });
+          const error = new Error('Insufficient stock at payment time');
+          error.code = 'INSUFFICIENT_STOCK';
+          throw error;
         }
-        db.prepare('UPDATE orders SET stock_reserved=1 WHERE id=?').run(order.id);
       }
-      touchStat('revenue_cents', order.total_cents);
-      log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'system', 0);
+      db.prepare('UPDATE orders SET stock_reserved=1 WHERE id=?').run(order.id);
     }
+    touchStat('revenue_cents', order.total_cents);
+    log('info', 'order', 'Order paid', { order_no: orderNo, provider }, '', 'system', 0);
     return db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
   });
 }
@@ -340,6 +362,9 @@ function handleWorldfirstWebhook(body) {
   const txnId = String(body.trade_no || body.transaction_id || orderNo);
   if (recordWebhookEvent('worldfirst', txnId, body)) return { duplicate: true };
   const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  if (amountCents == null) {
+    log('warn', 'webhook', 'WorldFirst paid callback without amount — amount check skipped, verify manually', { order_no: orderNo, txn_id: txnId });
+  }
   markPaid(orderNo, 'worldfirst', txnId, body, { amountCents, currency: body.currency || '' });
   return { received: true };
 }
@@ -360,6 +385,9 @@ function handleWaffopancakeWebhook(body) {
   const txnId = String(body.transaction || body.txn_id || orderNo);
   if (recordWebhookEvent('waffopancake', txnId, body)) return { duplicate: true };
   const amountCents = body.amount !== undefined && body.amount !== '' ? Math.round(Number(body.amount) * 100) : null;
+  if (amountCents == null) {
+    log('warn', 'webhook', 'WaffoPancake paid callback without amount — amount check skipped, verify manually', { order_no: orderNo, txn_id: txnId });
+  }
   markPaid(orderNo, 'waffopancake', txnId, body, { amountCents, currency: body.currency || '' });
   return { received: true };
 }

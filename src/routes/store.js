@@ -266,7 +266,18 @@ router.get('/checkout/success', asyncRoute(async (req, res) => {
   if (order.status === 'pending' && db.prepare('SELECT provider FROM payments WHERE order_id=? ORDER BY id DESC LIMIT 1').get(order.id)?.provider === 'paypal') {
     try { await paypalCapture(order); } catch (err) { log('error', 'payment', 'Capture failed: ' + err.message, { order_id: order.id }); }
   }
-  setFlash(res, 'success', req.t('payment_success'));
+  // Re-read the order: the capture above (or a webhook that already arrived)
+  // may have settled it. Only claim success when the order is actually paid;
+  // a still-pending order means the provider callback has not landed yet, so
+  // tell the customer it is being confirmed instead of a false "paid" message.
+  const current = db.prepare('SELECT status FROM orders WHERE id=?').get(order.id);
+  if (current && current.status === 'cancelled') {
+    setFlash(res, 'error', req.t('payment_cancel'));
+  } else if (current && current.status !== 'pending') {
+    setFlash(res, 'success', req.t('payment_success'));
+  } else {
+    setFlash(res, 'info', req.t('payment_confirming'));
+  }
   res.redirect('/account/orders?checkout=1');
 }));
 router.get('/checkout/paypal-capture', asyncRoute(async (req, res) => {

@@ -45,6 +45,6 @@
     </nav>
   </div>
 </header>
-<% if (flash && (flash.success || flash.error)) { %>
-<div class="container flash-wrap"><div class="flash <%= flash.error ? 'flash-error' : 'flash-success' %>"><%= flash.error || flash.success %></div></div>
+<% if (flash && (flash.success || flash.error || flash.info)) { %>
+<div class="container flash-wrap"><div class="flash <%= flash.error ? 'flash-error' : (flash.info ? 'flash-info' : 'flash-success') %>"><%= flash.error || flash.info || flash.success %></div></div>
 <% } %>
