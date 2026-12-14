@@ -44,8 +44,8 @@
           <div class="tracking-status"><%= tracking.live ? (tracking.status || t('live_tracking')) : (tracking.error ? t('tracking_unavailable') : t('local_updates')) %></div>
           <ol class="timeline">
             <% const allEvents = [...(tracking.checkpoints || []), ...(tracking.localEvents || [])]; %>
-            <% allEvents.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> <%= e.time || e.event_time %></small></div></li><% }) %>
-            <% if (!allEvents.length) { %><li><span class="dot"></span><div><strong><%= t('order_placed') %></strong><p><%= order.created_at %></p></div></li><% } %>
+            <% allEvents.forEach(e => { %><li><span class="dot"></span><div><strong><%= e.status %></strong><p><%= e.description %></p><small class="muted"><%= e.location %> <%= time(e.time || e.event_time) %></small></div></li><% }) %>
+            <% if (!allEvents.length) { %><li><span class="dot"></span><div><strong><%= t('order_placed') %></strong><p><%= time(order.created_at) %></p></div></li><% } %>
           </ol>
           <button class="btn-ghost btn-small" id="refreshTracking" data-order="<%= order.order_no %>"><%= t('refresh_tracking') %> </button>
         <% } else { %><p class="muted"><%= t('no_tracking') %></p><% } %>

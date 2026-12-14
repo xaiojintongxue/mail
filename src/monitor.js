@@ -81,7 +81,7 @@ function evaluate() {
       severity: memPercent >= mem + 5 ? 'danger' : 'warn',
       title: `Memory usage ${memPercent}%`,
       problem: `Memory usage reached ${memPercent}% (threshold ${mem}%). High memory can slow requests or crash the app.`,
-      action: 'Save a backup, then restart the app (sudo systemctl restart northstar). If it stays high, upgrade the server RAM or reduce concurrent image processing.'
+      action: 'Save a backup, then restart the app (sudo systemctl restart arvincommerce). If it stays high, upgrade the server RAM or reduce concurrent image processing.'
     });
   }
   // Disk space.
@@ -203,7 +203,7 @@ async function sendSiteDownAlert(r) {
     severity: 'danger',
     title: `Website unreachable${r.status ? ' (HTTP ' + r.status + ')' : ''}`,
     problem: `The website ${r.target} could not be reached. ${r.error ? 'Error: ' + r.error : 'The server returned HTTP ' + r.status + '.'} Visitors are currently unable to access the store.`,
-    action: 'Check the web server / reverse proxy (nginx), the app process (systemctl status northstar), the database connection and network. Restart the service if needed, then confirm the site loads again.',
+    action: 'Check the web server / reverse proxy (nginx), the app process (systemctl status arvincommerce), the database connection and network. Restart the service if needed, then confirm the site loads again.',
     footer: 'This alert repeats every 2 hours while the site remains down.'
   };
   await sendAlertWithRetry(a, { skipMarkSent: true });

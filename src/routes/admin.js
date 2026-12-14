@@ -1194,7 +1194,7 @@ router.get('/logs/export', (req, res) => {
   const header = ['id', 'created_at', 'level', 'category', 'message', 'meta_json', 'ip', 'actor_type', 'actor_id'];
   const csv = [header.join(',')].concat(rows.map(r => header.map(h => esc(r[h])).join(','))).join('\r\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="northstar-logs.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="arvincommerce-logs.csv"');
   res.send('\uFEFF' + csv);
 });
 
