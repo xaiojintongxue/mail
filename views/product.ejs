@@ -4,8 +4,14 @@
   <div class="product-detail">
     <div class="gallery">
       <% if (images.length) { %>
-        <img id="mainImage" src="<%= images[0] %>" alt="<%= nameOf(product, lang) %>" fetchpriority="high" decoding="async">
-        <% if (images.length > 1) { %><div class="thumbs"><% images.forEach((img, i) => { %><img src="<%= img %>" data-src="<%= img %>" class="<%= i === 0 ? 'active' : '' %>" alt="" loading="lazy"><% }) %></div><% } %>
+        <div class="gallery-main">
+          <img id="mainImage" src="<%= images[0] %>" data-images="<%= images.join('|') %>" alt="<%= nameOf(product, lang) %>" fetchpriority="high" decoding="async">
+          <% if (images.length > 1) { %>
+            <button class="gallery-nav prev" type="button" aria-label="Previous image">‹</button>
+            <button class="gallery-nav next" type="button" aria-label="Next image">›</button>
+          <% } %>
+        </div>
+        <% if (images.length > 1) { %><div class="thumbs"><% images.forEach((img, i) => { %><img src="<%= img %>" data-index="<%= i %>" class="<%= i === 0 ? 'active' : '' %>" alt="" loading="lazy"><% }) %></div><% } %>
       <% } else { %><div class="image-placeholder large"><%= nameOf(product, lang).slice(0, 1) %></div><% } %>
     </div>
     <div class="detail-info">
@@ -66,4 +72,10 @@
   </section>
   <% } %>
 </main>
+<div id="lightbox" class="lightbox" style="display:none" aria-hidden="true">
+  <button class="lightbox-close" type="button" aria-label="Close">×</button>
+  <button class="lightbox-nav prev" type="button" aria-label="Previous">‹</button>
+  <img id="lightboxImg" src="" alt="">
+  <button class="lightbox-nav next" type="button" aria-label="Next">›</button>
+</div>
 <%- include('partials/site-foot') %>

@@ -242,15 +242,26 @@
   if (productForm) {
     var fileInput = document.getElementById('productImages');
     var preview = document.getElementById('newImagePreview');
+    var MAX_IMAGES = 6, MAX_SIZE = 20 * 1024 * 1024;
+    var ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'];
     if (fileInput && preview) fileInput.addEventListener('change', function () {
       preview.innerHTML = '';
-      Array.from(fileInput.files).forEach(function (file) {
-        if (file.size > 20 * 1024 * 1024) { alert(file.name + ' is larger than 20 MB'); return; }
+      var files = Array.from(fileInput.files);
+      var existing = productForm.querySelector('[name="existing_images"]');
+      var existingCount = existing && existing.value ? existing.value.split(',').filter(Boolean).length : 0;
+      var errors = [];
+      if (files.length + existingCount > MAX_IMAGES) {
+        errors.push('图片过多：最多 ' + MAX_IMAGES + ' 张（当前已有 ' + existingCount + ' 张，本次选了 ' + files.length + ' 张）。请删除多余图片。');
+      }
+      files.forEach(function (file) {
+        if (file.size > MAX_SIZE) { errors.push('图片过大：' + file.name + ' 超过 20MB，请压缩后再上传。'); return; }
+        if (ACCEPTED.indexOf(file.type) === -1) { errors.push('格式不支持：' + file.name + '，仅支持 JPG/PNG/WEBP/GIF/SVG。'); return; }
         var img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.alt = file.name;
         preview.appendChild(img);
       });
+      if (errors.length) { alert(errors.join('\n')); fileInput.value = ''; preview.innerHTML = ''; }
     });
     productForm.addEventListener('submit', function (e) {
       var en = document.getElementById('name_en'), zh = document.getElementById('name_zh');

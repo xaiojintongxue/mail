@@ -44,6 +44,44 @@ const upload = multer({
   }
 });
 
+// Wrap multer so upload errors (too large / too many / wrong type) surface as a
+// clear, actionable flash message instead of a generic 500 page.
+function uploadImages(field, maxCount) {
+  return (req, res, next) => {
+    upload.array(field, maxCount)(req, res, (err) => {
+      if (!err) return next();
+      let msg;
+      if (err.code === 'LIMIT_FILE_SIZE') msg = '图片过大：单张图片不能超过 20MB，请压缩后重新上传（Image exceeds 20 MB — please compress it）。';
+      else if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') msg = `图片过多：一次最多上传 ${maxCount} 张图片（Maximum ${maxCount} images per upload）。`;
+      else msg = '只能上传图片文件（JPG / PNG / WEBP / GIF / SVG）。Only image files are allowed.';
+      setFlash(res, 'error', msg);
+      log('warn', 'product', 'Image upload rejected: ' + (err.code || err.message), {}, clientIp(req), 'admin', req.admin?.id || 0);
+      const id = req.params.id;
+      return res.redirect(id ? '/admin/product/' + id + '/edit' : '/admin/product/new');
+    });
+  };
+}
+
+// Validate product form fields, returning false (with a clear flash message)
+// so the operator knows exactly what to fix.
+function validateProductFields(req, res) {
+  if (!String(req.body.name_en || '').trim()) {
+    setFlash(res, 'error', '英文名称必填（作为回退语言）。English name is required.');
+    return false;
+  }
+  const price = Number(req.body.price);
+  if (req.body.price !== '' && req.body.price != null && (!Number.isFinite(price) || price < 0)) {
+    setFlash(res, 'error', '价格输入无效，请输入大于等于 0 的数字（Invalid price — enter a number ≥ 0）。');
+    return false;
+  }
+  const stock = Number(req.body.stock);
+  if (req.body.stock !== '' && req.body.stock != null && (!Number.isFinite(stock) || stock < 0 || !Number.isInteger(stock))) {
+    setFlash(res, 'error', '库存输入无效，请输入大于等于 0 的整数（Invalid stock — enter a whole number ≥ 0）。');
+    return false;
+  }
+  return true;
+}
+
 router.use((req, res, next) => {
   if (req.lang === 'zh') {
     const originalRender = res.render.bind(res);
@@ -472,7 +510,7 @@ router.get('/product/new', (req, res) => {
   const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order').all();
   res.render('admin/product-form', { pageTitle: 'New product', product: null, categories });
 });
-router.post('/product', upload.array('images', 10), asyncRoute(async (req, res) => {
+router.post('/product', uploadImages('images', 10), asyncRoute(async (req, res) => {
   await fillTranslations(req.body);
   let slug = String(req.body.slug || req.body.name_en || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (!slug) slug = 'product-' + Date.now();
@@ -481,10 +519,7 @@ router.post('/product', upload.array('images', 10), asyncRoute(async (req, res) 
   if (slugExists) slug = slug + '-' + Date.now().toString(36);
   const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
   const existingImages = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!String(req.body.name_en || '').trim()) {
-    setFlash(res, 'error', 'English name is required (used as the fallback language).');
-    return res.redirect('/admin/product/new');
-  }
+  if (!validateProductFields(req, res)) return res.redirect('/admin/product/new');
   const now = utcNow();
   try {
     db.prepare(`INSERT INTO products (slug,sku,name_en,name_zh,desc_en,desc_zh,price_cents,compare_at_cents,stock,weight_g,category_id,images_json,status,flash_active,flash_price_cents,flash_start,flash_end,created_at,updated_at)
@@ -510,17 +545,14 @@ router.get('/product/:id/edit', (req, res) => {
   const categories = db.prepare('SELECT * FROM categories ORDER BY sort_order').all();
   res.render('admin/product-form', { pageTitle: 'Edit product', product, categories, images: parseJson(product.images_json, []) });
 });
-router.post('/product/:id', upload.array('images', 10), asyncRoute(async (req, res) => {
+router.post('/product/:id', uploadImages('images', 10), asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   const product = db.prepare('SELECT * FROM products WHERE id=?').get(id);
   if (!product) return res.status(404).send('Not found');
   const images = (req.files || []).map(f => '/uploads/' + path.basename(f.filename));
   const existing = (req.body.existing_images || '').split(',').map(s => s.trim()).filter(Boolean);
   await fillTranslations(req.body);
-  if (!String(req.body.name_en || '').trim()) {
-    setFlash(res, 'error', 'English name is required (used as the fallback language).');
-    return res.redirect('/admin/product/' + id + '/edit');
-  }
+  if (!validateProductFields(req, res)) return res.redirect('/admin/product/' + id + '/edit');
   try {
     db.prepare(`UPDATE products SET sku=?,name_en=?,name_zh=?,desc_en=?,desc_zh=?,price_cents=?,compare_at_cents=?,stock=?,weight_g=?,category_id=?,images_json=?,status=?,flash_active=?,flash_price_cents=?,flash_start=?,flash_end=?,updated_at=? WHERE id=?`)
       .run(String(req.body.sku || ''), String(req.body.name_en || ''), String(req.body.name_zh || ''),
