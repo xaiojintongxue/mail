@@ -156,7 +156,14 @@ app.use(honeypot);
 app.use(sessionMiddleware);
 
 app.use((req, res, next) => {
-  if (process.env.MAINTENANCE === '1' && !req.path.startsWith('/admin') && !req.path.startsWith('/css') && !req.path.startsWith('/js') && !req.path.startsWith('/uploads')) {
+  // Maintenance mode shows the upgrade page to storefront visitors only. It
+  // must NOT block API endpoints or payment webhooks: a 503 to a provider
+  // callback would desynchronise orders, and a 503 HTML body to /api/* would
+  // break the front-end JS. Static assets stay live so the page still renders.
+  const isMaintenance = process.env.MAINTENANCE === '1';
+  const exempt = ['/admin', '/api/', '/webhooks/', '/css', '/js', '/uploads', '/assets', '/favicon'].some(p => req.path.startsWith(p));
+  if (isMaintenance && !exempt) {
+    res.setHeader('Retry-After', '3600');
     return res.status(503).render('upgrade', { pageTitle: req.t('upgrade_title'), pageDescription: req.t('upgrade_desc') });
   }
   next();
@@ -277,5 +284,10 @@ require('./src/monitor').start();
 const server = app.listen(PORT, HOST, () => {
   console.log(`Northstar Commerce running at http://localhost:${PORT}`);
   log('info', 'server', `Server started on port ${PORT}`, { node: process.version });
+  if (process.env.MAINTENANCE === '1') {
+    // Loud, searchable marker so a forgotten MAINTENANCE=1 is easy to spot.
+    log('warn', 'server', 'MAINTENANCE MODE IS ON — storefront is showing the upgrade page', {}, '', 'system', 0);
+    console.log('[maintenance] MAINTENANCE MODE IS ON — storefront shows the upgrade page.');
+  }
 });
 module.exports = { app, server };
